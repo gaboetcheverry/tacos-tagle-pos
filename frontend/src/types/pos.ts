@@ -6,6 +6,7 @@ export interface Product {
   id: number;
   name: string;
   price: number;
+  cost: number;
   category: string;
   description?: string;
   available: number;
@@ -97,12 +98,29 @@ export interface RegisterState {
 
 export interface DailyStats {
   date: string;
+  grossSales: number;
+  totalDiscounts: number;
   totalSales: number;
+  totalCost: number;
+  grossProfit: number;
+  grossMarginPct: number;
+  cashWithdrawals: number;
+  fixedDailyExpenses: number;
+  totalExpenses: number;
+  netProfit: number;
+  netMarginPct: number;
   totalOrders: number;
   avgTicket: number;
   byPayment: Record<string, number>;
   byOrderType: Record<string, number>;
-  topProducts: Array<{ name: string; qty: number; revenue: number }>;
+  topProducts: Array<{
+    name: string;
+    qty: number;
+    revenue: number;
+    cost: number;
+    profit: number;
+    marginPct: number;
+  }>;
   hourlySales: Array<{ hour: string; amount: number }>;
 }
 

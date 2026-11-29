@@ -361,14 +361,40 @@ export function orderRoutes(db: DatabaseSync) {
       )
       .all(today) as unknown as OrderRow[];
 
+    const productsList = db
+      .prepare('SELECT id, name, cost FROM products')
+      .all() as Array<{ id: number; name: string; cost: number }>;
+    const costById = new Map(productsList.map((p) => [p.id, Number(p.cost || 0)]));
+    const costByName = new Map(productsList.map((p) => [p.name, Number(p.cost || 0)]));
+
+    const withdrawalsRow = db
+      .prepare(
+        `SELECT COALESCE(SUM(amount), 0) as total
+         FROM cash_movements
+         WHERE type = 'retiro' AND date(created_at, 'localtime') = ?`
+      )
+      .get(today) as { total: number };
+
+    const settings = getSettingsMap(db);
+    const fixedDailyExpenses = Number(settings.daily_fixed_expenses || 0);
+    const cashWithdrawals = Number(withdrawalsRow?.total || 0);
+
+    let grossSales = 0;
+    let totalDiscounts = 0;
     let totalSales = 0;
-    let totalOrders = rows.length;
+    let totalCost = 0;
+    const totalOrders = rows.length;
     const byPayment: Record<string, number> = { Efectivo: 0, Tarjeta: 0, Transferencia: 0 };
     const byOrderType: Record<string, number> = { Aquí: 0, 'Para llevar': 0, Domicilio: 0 };
-    const productMap: Record<string, { name: string; qty: number; revenue: number }> = {};
+    const productMap: Record<
+      string,
+      { name: string; qty: number; revenue: number; cost: number; profit: number; marginPct: number }
+    > = {};
     const hourlyMap: Record<string, number> = {};
 
     for (const order of rows) {
+      grossSales += order.subtotal;
+      totalDiscounts += order.discount;
       totalSales += order.total;
       byPayment[order.payment_method] = (byPayment[order.payment_method] || 0) + order.total;
       byOrderType[order.order_type] = (byOrderType[order.order_type] || 0) + 1;
@@ -377,25 +403,59 @@ export function orderRoutes(db: DatabaseSync) {
       const hourLabel = `${String(hour).padStart(2, '0')}:00`;
       hourlyMap[hourLabel] = (hourlyMap[hourLabel] || 0) + order.total;
 
-      const items = JSON.parse(order.items) as TicketItem[];
+      const items = JSON.parse(order.items) as Array<TicketItem & { id?: number; cost?: number }>;
       for (const item of items) {
+        const unitCost =
+          typeof item.cost === 'number'
+            ? item.cost
+            : (item.id ? costById.get(item.id) : undefined) ?? costByName.get(item.name) ?? 0;
+        const itemCostTotal = unitCost * item.qty;
+        totalCost += itemCostTotal;
+
         if (!productMap[item.name]) {
-          productMap[item.name] = { name: item.name, qty: 0, revenue: 0 };
+          productMap[item.name] = {
+            name: item.name,
+            qty: 0,
+            revenue: 0,
+            cost: 0,
+            profit: 0,
+            marginPct: 0,
+          };
         }
         productMap[item.name].qty += item.qty;
         productMap[item.name].revenue += item.subtotal;
+        productMap[item.name].cost += itemCostTotal;
       }
     }
 
     const topProducts = Object.values(productMap)
-      .sort((a, b) => b.qty - a.qty)
-      .slice(0, 8);
+      .map((p) => {
+        const profit = p.revenue - p.cost;
+        const marginPct = p.revenue > 0 ? (profit / p.revenue) * 100 : 0;
+        return { ...p, profit, marginPct };
+      })
+      .sort((a, b) => b.revenue - a.revenue);
 
+    const grossProfit = totalSales - totalCost;
+    const grossMarginPct = totalSales > 0 ? (grossProfit / totalSales) * 100 : 0;
+    const totalExpenses = cashWithdrawals + fixedDailyExpenses;
+    const netProfit = grossProfit - totalExpenses;
+    const netMarginPct = totalSales > 0 ? (netProfit / totalSales) * 100 : 0;
     const avgTicket = totalOrders > 0 ? totalSales / totalOrders : 0;
 
     res.json({
       date: today,
+      grossSales,
+      totalDiscounts,
       totalSales,
+      totalCost,
+      grossProfit,
+      grossMarginPct,
+      cashWithdrawals,
+      fixedDailyExpenses,
+      totalExpenses,
+      netProfit,
+      netMarginPct,
       totalOrders,
       avgTicket,
       byPayment,

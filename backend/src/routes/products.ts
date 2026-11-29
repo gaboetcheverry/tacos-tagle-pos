@@ -15,6 +15,7 @@ export function productRoutes(db: DatabaseSync) {
     const {
       name,
       price,
+      cost = 0,
       category = 'Tacos al Carbón',
       description = '',
       available = 1,
@@ -31,12 +32,13 @@ export function productRoutes(db: DatabaseSync) {
 
     const result = db
       .prepare(
-        `INSERT INTO products (name, price, category, description, available, image_url, track_stock, stock, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO products (name, price, cost, category, description, available, image_url, track_stock, stock, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         name.trim(),
         price,
+        Number(cost || 0),
         category,
         description,
         available ? 1 : 0,
@@ -61,6 +63,7 @@ export function productRoutes(db: DatabaseSync) {
     const {
       name = existing.name,
       price = existing.price,
+      cost = existing.cost ?? 0,
       category = existing.category,
       description = existing.description,
       available = existing.available,
@@ -72,11 +75,12 @@ export function productRoutes(db: DatabaseSync) {
 
     db.prepare(
       `UPDATE products
-       SET name = ?, price = ?, category = ?, description = ?, available = ?, image_url = ?, track_stock = ?, stock = ?, sort_order = ?
+       SET name = ?, price = ?, cost = ?, category = ?, description = ?, available = ?, image_url = ?, track_stock = ?, stock = ?, sort_order = ?
        WHERE id = ?`
     ).run(
       String(name).trim(),
       Number(price),
+      Number(cost || 0),
       String(category),
       String(description),
       available ? 1 : 0,

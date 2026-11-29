@@ -15,6 +15,7 @@ export function initDatabase(): DatabaseSync {
     db.exec(schema);
   }
 
+  migrateSchema(db);
   seedProducts(db);
   seedSettings(db);
   seedUsers(db);
@@ -22,40 +23,80 @@ export function initDatabase(): DatabaseSync {
   return db;
 }
 
+function migrateSchema(db: DatabaseSync) {
+  const cols = db.prepare('PRAGMA table_info(products)').all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'cost')) {
+    db.exec('ALTER TABLE products ADD COLUMN cost REAL NOT NULL DEFAULT 0;');
+  }
+}
+
 function seedProducts(db: DatabaseSync) {
   const row = db.prepare('SELECT COUNT(*) as count FROM products').get() as { count: number };
-  if (row.count > 0) return;
+  if (row.count > 0) {
+    // Backfill default estimated costs if all products currently have cost = 0
+    const withCost = db.prepare('SELECT COUNT(*) as count FROM products WHERE cost > 0').get() as { count: number };
+    if (withCost.count === 0) {
+      const defaultCosts: Record<string, number> = {
+        'Taco de Pastor': 8.5,
+        'Taco de Arrachera': 17,
+        'Taco de Bistec': 11,
+        'Taco de Chorizo Español': 11.5,
+        'Taco de Suadero': 9,
+        'Taco Campechano': 12.5,
+        'Gringa de Pastor': 22,
+        'Volcán de Arrachera': 20,
+        'Alambre Tagle': 62,
+        'Orden 5 Tacos Pastor': 41,
+        'Parrillada Tagle (2 pers)': 115,
+        'Quesadilla Sencilla': 10,
+        'Quesadilla con Carne': 19,
+        'Mulita de Arrachera': 23,
+        'Cebollitas Asadas': 9,
+        'Guacamole con Totopos': 16,
+        'Frijoles Charros': 12,
+        'Agua de Horchata (500ml)': 6,
+        'Agua de Jamaica (500ml)': 5.5,
+        'Refresco de Vidrio': 13,
+        'Cerveza Nacional': 20,
+      };
+      const upd = db.prepare('UPDATE products SET cost = ? WHERE name = ?');
+      for (const [name, cost] of Object.entries(defaultCosts)) {
+        upd.run(cost, name);
+      }
+    }
+    return;
+  }
 
   const insert = db.prepare(`
-    INSERT INTO products (name, price, category, description, available, image_url, sort_order)
-    VALUES (?, ?, ?, ?, 1, ?, ?)
+    INSERT INTO products (name, price, cost, category, description, available, image_url, sort_order)
+    VALUES (?, ?, ?, ?, ?, 1, ?, ?)
   `);
 
-  const seed: Array<[string, number, string, string, string, number]> = [
-    ['Taco de Pastor', 22, 'Tacos al Carbón', 'Carne al pastor marinada al carbón con piña, cebolla y cilantro', '/images/pastor.jpg', 1],
-    ['Taco de Arrachera', 38, 'Tacos al Carbón', 'Corte de arrachera jugosa asada al carbón en tortilla taquera', '/images/arrachera.jpg', 2],
-    ['Taco de Bistec', 26, 'Tacos al Carbón', 'Bistec de res suave a la parrilla al carbón', '/images/bistec.jpg', 3],
-    ['Taco de Chorizo Español', 28, 'Tacos al Carbón', 'Chorizo español dorado al carbón con toque ahumado', '/images/chorizo.jpg', 4],
-    ['Taco de Suadero', 22, 'Tacos al Carbón', 'Suadero confitado y sellado en comal', '/images/bistec.jpg', 5],
-    ['Taco Campechano', 30, 'Tacos al Carbón', 'Mezcla perfecta de bistec y chorizo español al carbón', '/images/chorizo.jpg', 6],
+  const seed: Array<[string, number, number, string, string, string, number]> = [
+    ['Taco de Pastor', 22, 8.5, 'Tacos al Carbón', 'Carne al pastor marinada al carbón con piña, cebolla y cilantro', '/images/pastor.jpg', 1],
+    ['Taco de Arrachera', 38, 17, 'Tacos al Carbón', 'Corte de arrachera jugosa asada al carbón en tortilla taquera', '/images/arrachera.jpg', 2],
+    ['Taco de Bistec', 26, 11, 'Tacos al Carbón', 'Bistec de res suave a la parrilla al carbón', '/images/bistec.jpg', 3],
+    ['Taco de Chorizo Español', 28, 11.5, 'Tacos al Carbón', 'Chorizo español dorado al carbón con toque ahumado', '/images/chorizo.jpg', 4],
+    ['Taco de Suadero', 22, 9, 'Tacos al Carbón', 'Suadero confitado y sellado en comal', '/images/bistec.jpg', 5],
+    ['Taco Campechano', 30, 12.5, 'Tacos al Carbón', 'Mezcla perfecta de bistec y chorizo español al carbón', '/images/chorizo.jpg', 6],
 
-    ['Gringa de Pastor', 58, 'Especialidades', 'Tortilla de harina grande con queso fundido, pastor y piña', '/images/pastor.jpg', 10],
-    ['Volcán de Arrachera', 48, 'Especialidades', 'Tostada crujiente con queso gratinado y arrachera al carbón', '/images/arrachera.jpg', 11],
-    ['Alambre Tagle', 145, 'Especialidades', 'Arrachera, pastor, chorizo, morrón, cebolla y queso fundido (c/ tortillas)', '/images/arrachera.jpg', 12],
-    ['Orden 5 Tacos Pastor', 100, 'Especialidades', 'Promoción de 5 tacos de pastor con cebollitas asadas', '/images/pastor.jpg', 13],
-    ['Parrillada Tagle (2 pers)', 260, 'Especialidades', 'Arrachera, bistec, chorizo español, nopales, cebollitas y guacamole', '/images/bistec.jpg', 14],
+    ['Gringa de Pastor', 58, 22, 'Especialidades', 'Tortilla de harina grande con queso fundido, pastor y piña', '/images/pastor.jpg', 10],
+    ['Volcán de Arrachera', 48, 20, 'Especialidades', 'Tostada crujiente con queso gratinado y arrachera al carbón', '/images/arrachera.jpg', 11],
+    ['Alambre Tagle', 145, 62, 'Especialidades', 'Arrachera, pastor, chorizo, morrón, cebolla y queso fundido (c/ tortillas)', '/images/arrachera.jpg', 12],
+    ['Orden 5 Tacos Pastor', 100, 41, 'Especialidades', 'Promoción de 5 tacos de pastor con cebollitas asadas', '/images/pastor.jpg', 13],
+    ['Parrillada Tagle (2 pers)', 260, 115, 'Especialidades', 'Arrachera, bistec, chorizo español, nopales, cebollitas y guacamole', '/images/bistec.jpg', 14],
 
-    ['Quesadilla Sencilla', 30, 'Antojitos', 'Tortilla hecha a mano con queso Oaxaca fundido', '', 20],
-    ['Quesadilla con Carne', 48, 'Antojitos', 'Queso Oaxaca fundido con pastor, bistec o chorizo', '/images/pastor.jpg', 21],
-    ['Mulita de Arrachera', 55, 'Antojitos', 'Doble tortilla con queso fundido y arrachera al carbón', '/images/arrachera.jpg', 22],
-    ['Cebollitas Asadas', 28, 'Extras', 'Orden de cebollitas cambray asadas al carbón con limón', '', 30],
-    ['Guacamole con Totopos', 45, 'Extras', 'Guacamole fresco preparado al momento', '', 31],
-    ['Frijoles Charros', 35, 'Extras', 'Con chorizo español, tocino y cilantro', '/images/chorizo.jpg', 32],
+    ['Quesadilla Sencilla', 30, 10, 'Antojitos', 'Tortilla hecha a mano con queso Oaxaca fundido', '', 20],
+    ['Quesadilla con Carne', 48, 19, 'Antojitos', 'Queso Oaxaca fundido con pastor, bistec o chorizo', '/images/pastor.jpg', 21],
+    ['Mulita de Arrachera', 55, 23, 'Antojitos', 'Doble tortilla con queso fundido y arrachera al carbón', '/images/arrachera.jpg', 22],
+    ['Cebollitas Asadas', 28, 9, 'Extras', 'Orden de cebollitas cambray asadas al carbón con limón', '', 30],
+    ['Guacamole con Totopos', 45, 16, 'Extras', 'Guacamole fresco preparado al momento', '', 31],
+    ['Frijoles Charros', 35, 12, 'Extras', 'Con chorizo español, tocino y cilantro', '/images/chorizo.jpg', 32],
 
-    ['Agua de Horchata (500ml)', 25, 'Bebidas', 'Agua fresca artesanal de horchata con canela', '', 40],
-    ['Agua de Jamaica (500ml)', 25, 'Bebidas', 'Agua fresca natural de flor de jamaica', '', 41],
-    ['Refresco de Vidrio', 28, 'Bebidas', 'Coca-Cola, Sprite, Fanta o Mundet bien frío', '', 42],
-    ['Cerveza Nacional', 42, 'Bebidas', 'Corona, Victoria o Modelo 355ml', '', 43],
+    ['Agua de Horchata (500ml)', 25, 6, 'Bebidas', 'Agua fresca artesanal de horchata con canela', '', 40],
+    ['Agua de Jamaica (500ml)', 25, 5.5, 'Bebidas', 'Agua fresca natural de flor de jamaica', '', 41],
+    ['Refresco de Vidrio', 28, 13, 'Bebidas', 'Coca-Cola, Sprite, Fanta o Mundet bien frío', '', 42],
+    ['Cerveza Nacional', 42, 20, 'Bebidas', 'Corona, Victoria o Modelo 355ml', '', 43],
   ];
 
   db.exec('BEGIN');
@@ -80,6 +121,7 @@ function seedSettings(db: DatabaseSync) {
     ['printer_ip', '192.168.1.100'],
     ['printer_port', '9100'],
     ['ticket_footer', '¡Tu antojo merece estar aquí! Gracias por su preferencia.'],
+    ['daily_fixed_expenses', '0'],
   ];
 
   const insert = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
