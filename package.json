@@ -1,0 +1,16 @@
+{
+  "name": "tacos-tagle-pos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sistema Avanzado de Punto de Venta para Taquería Tacos Tagle Al Carbón",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build",
+    "start": "npm --prefix backend run start",
+    "start:prod": "npm run build && npm --prefix backend run start"
+  }
+}

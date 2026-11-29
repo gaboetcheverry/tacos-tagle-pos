@@ -1,0 +1,108 @@
+import type {
+  DailyStats,
+  Order,
+  OrderStatus,
+  PosUser,
+  Product,
+  RegisterState,
+  SettingsMap,
+} from '../types/pos';
+
+const BASE = '/api';
+
+async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
+    ...options,
+  });
+
+  if (!res.ok) {
+    let msg = `Error HTTP ${res.status}`;
+    try {
+      const err = await res.json();
+      if (err?.error) msg = err.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+
+  return res.json();
+}
+
+export const api = {
+  // Products
+  getProducts: () => request<Product[]>('/products'),
+  createProduct: (data: Partial<Product>) =>
+    request<Product>('/products', { method: 'POST', body: JSON.stringify(data) }),
+  updateProduct: (id: number, data: Partial<Product>) =>
+    request<Product>(`/products/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  toggleProduct: (id: number) =>
+    request<{ id: number; available: number }>(`/products/${id}/toggle`, { method: 'PATCH' }),
+  deleteProduct: (id: number) =>
+    request<{ deleted: boolean }>(`/products/${id}`, { method: 'DELETE' }),
+
+  // Orders
+  createOrder: (payload: Record<string, unknown>) =>
+    request<Order>('/orders', { method: 'POST', body: JSON.stringify(payload) }),
+  getTodayOrders: () => request<Order[]>('/orders/today'),
+  getKitchenOrders: () => request<Order[]>('/orders/kitchen'),
+  updateOrderStatus: (id: number, status: OrderStatus) =>
+    request<{ id: number; status: OrderStatus }>(`/orders/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+  reprintOrder: (id: number) =>
+    request<{ printed: boolean; message: string }>(`/orders/${id}/reprint`, { method: 'POST' }),
+  getStats: () => request<DailyStats>('/orders/stats'),
+
+  // Cash register
+  getCurrentRegister: () => request<RegisterState>('/cash-register/current'),
+  openRegister: (initialAmount: number, cashierName: string, notes = '') =>
+    request('/cash-register/open', {
+      method: 'POST',
+      body: JSON.stringify({ initialAmount, cashierName, notes }),
+    }),
+  closeRegister: (finalAmount: number, notes = '') =>
+    request('/cash-register/close', {
+      method: 'POST',
+      body: JSON.stringify({ finalAmount, notes }),
+    }),
+  addCashMovement: (type: 'ingreso' | 'retiro', amount: number, reason: string) =>
+    request('/cash-register/movement', {
+      method: 'POST',
+      body: JSON.stringify({ type, amount, reason }),
+    }),
+  getRegisterHistory: () => request<any[]>('/cash-register/history'),
+
+  // Settings & Auth & Backups
+  getSettings: () => request<SettingsMap>('/settings'),
+  updateSettings: (data: SettingsMap) =>
+    request<SettingsMap>('/settings', { method: 'PUT', body: JSON.stringify(data) }),
+  testPrinter: () =>
+    request<{ printed: boolean; message: string }>('/settings/test-printer', { method: 'POST' }),
+  runBackup: () =>
+    request<{ ok: boolean; fileName?: string; message: string }>('/settings/backup', {
+      method: 'POST',
+    }),
+  printComanda: (orderId: number) =>
+    request<{ printed: boolean; message: string }>(`/orders/${orderId}/print-comanda`, {
+      method: 'POST',
+    }),
+  printPreBill: (payload: Record<string, unknown>) =>
+    request<{ printed: boolean; message: string }>('/orders/print-prebill', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getUsers: () => request<PosUser[]>('/auth/users'),
+  verifyPin: (pin: string, requiredRole?: 'admin' | 'cashier') =>
+    request<PosUser>('/auth/verify', {
+      method: 'POST',
+      body: JSON.stringify({ pin, requiredRole }),
+    }),
+  updateUserPin: (userId: number, adminPin: string, newPin: string) =>
+    request<{ updated: boolean }>(`/auth/users/${userId}/pin`, {
+      method: 'PUT',
+      body: JSON.stringify({ adminPin, newPin }),
+    }),
+};
