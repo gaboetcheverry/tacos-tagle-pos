@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
+import { requireAdmin } from '../middleware/auth.js';
 
 export function productRoutes(db: DatabaseSync) {
   const router = Router();
+  const adminOnly = requireAdmin(db);
 
   router.get('/', (_req, res) => {
     const rows = db
@@ -11,7 +13,7 @@ export function productRoutes(db: DatabaseSync) {
     res.json(rows);
   });
 
-  router.post('/', (req, res) => {
+  router.post('/', adminOnly, (req, res) => {
     const {
       name,
       price,
@@ -52,7 +54,7 @@ export function productRoutes(db: DatabaseSync) {
     res.status(201).json(created);
   });
 
-  router.put('/:id', (req, res) => {
+  router.put('/:id', adminOnly, (req, res) => {
     const id = Number(req.params.id);
     const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(id) as Record<string, unknown> | undefined;
     if (!existing) {
@@ -95,7 +97,7 @@ export function productRoutes(db: DatabaseSync) {
     res.json(updated);
   });
 
-  router.patch('/:id/toggle', (req, res) => {
+  router.patch('/:id/toggle', adminOnly, (req, res) => {
     const id = Number(req.params.id);
     const existing = db.prepare('SELECT available FROM products WHERE id = ?').get(id) as { available: number } | undefined;
     if (!existing) {
@@ -107,7 +109,7 @@ export function productRoutes(db: DatabaseSync) {
     res.json({ id, available: next });
   });
 
-  router.delete('/:id', (req, res) => {
+  router.delete('/:id', adminOnly, (req, res) => {
     const id = Number(req.params.id);
     db.prepare('DELETE FROM products WHERE id = ?').run(id);
     res.json({ deleted: true, id });

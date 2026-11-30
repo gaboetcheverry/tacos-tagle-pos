@@ -11,7 +11,7 @@ import {
   Utensils,
   Wallet,
 } from 'lucide-react';
-import { api } from './api/client';
+import { api, clearStoredSession, getStoredSession } from './api/client';
 import type { Order, PosUser, PrintDocMode, Product, SettingsMap } from './types/pos';
 import { POSScreen } from './components/POS/POSScreen';
 import { KitchenDisplay } from './components/KDS/KitchenDisplay';
@@ -42,11 +42,9 @@ export function App() {
   const [registerOpen, setRegisterOpen] = useState<boolean>(false);
   const [activeTicket, setActiveTicket] = useState<Order | null>(null);
   const [ticketMode, setTicketMode] = useState<PrintDocMode>('ticket');
-  const [currentUser, setCurrentUser] = useState<PosUser>({
-    id: 2,
-    name: 'Cajero 1',
-    role: 'cashier',
-  });
+  const [currentUser, setCurrentUser] = useState<PosUser | null>(
+    () => getStoredSession()?.user || null
+  );
   const [pinRequest, setPinRequest] = useState<{
     requiredRole?: 'admin' | 'cashier';
     title: string;
@@ -59,14 +57,16 @@ export function App() {
 
   const loadInitial = async () => {
     try {
-      const [prods, sets, reg] = await Promise.all([
+      const [prods, sets] = await Promise.all([
         api.getProducts(),
         api.getSettings(),
-        api.getCurrentRegister(),
       ]);
       setProducts(prods);
       setSettings(sets);
-      setRegisterOpen(Boolean(reg.register));
+      if (getStoredSession()) {
+        const reg = await api.getCurrentRegister();
+        setRegisterOpen(Boolean(reg.register));
+      }
     } catch (err) {
       console.error('Error cargando datos iniciales:', err);
     }
@@ -88,7 +88,7 @@ export function App() {
   };
 
   const requireAdmin = (action: () => void) => {
-    if (currentUser.role === 'admin') {
+    if (currentUser?.role === 'admin') {
       action();
       return;
     }
@@ -105,7 +105,7 @@ export function App() {
   };
 
   const handleTabClick = (item: (typeof NAV_ITEMS)[number]) => {
-    if (item.adminOnly && currentUser.role !== 'admin') {
+    if (item.adminOnly && currentUser?.role !== 'admin') {
       requireAdmin(() => setTab(item.id));
       return;
     }
@@ -183,18 +183,32 @@ export function App() {
             }
             title="Cambiar usuario / PIN"
             className={`px-2.5 py-1 rounded-full text-[11px] font-bold border flex items-center gap-1.5 cursor-pointer transition ${
-              currentUser.role === 'admin'
+              currentUser?.role === 'admin'
                 ? 'bg-amber-950/60 text-amber-300 border-amber-800/60'
                 : 'bg-zinc-900 text-zinc-300 border-zinc-700'
             }`}
           >
-            {currentUser.role === 'admin' ? (
+            {currentUser?.role === 'admin' ? (
               <ShieldCheck className="w-3.5 h-3.5" />
             ) : (
               <UserCheck className="w-3.5 h-3.5" />
             )}
-            <span className="hidden xl:inline">{currentUser.name}</span>
+            <span className="hidden xl:inline">{currentUser?.name || 'Bloqueado'}</span>
           </button>
+
+          {currentUser && (
+            <button
+              onClick={() => {
+                clearStoredSession();
+                setCurrentUser(null);
+                setTab('pos');
+              }}
+              title="Bloquear pantalla"
+              className="px-2 py-1 rounded-full text-[11px] font-bold border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white cursor-pointer"
+            >
+              Salir
+            </button>
+          )}
 
           <button
             onClick={() => handleTabClick(NAV_ITEMS[3])}
@@ -244,6 +258,17 @@ export function App() {
           settings={settings}
           initialMode={ticketMode}
           onClose={() => setActiveTicket(null)}
+        />
+      )}
+
+      {!currentUser && (
+        <PinModal
+          title="Tacos Tagle Al Carbón — Iniciar Sesión"
+          subtitle="Ingresa tu PIN de Cajero o Administrador para operar"
+          onSuccess={(user) => {
+            setCurrentUser(user);
+            refreshRegisterStatus();
+          }}
         />
       )}
 

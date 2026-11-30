@@ -133,4 +133,5 @@ export interface PosUser {
   name: string;
   role: 'admin' | 'cashier';
   active?: number;
+  token?: string;
 }

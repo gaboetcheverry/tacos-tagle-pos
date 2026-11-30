@@ -1,5 +1,12 @@
 import { Router } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
+import {
+  getAuthSecret,
+  hashPin,
+  requireAdmin,
+  signToken,
+  verifyPinHash,
+} from '../middleware/auth.js';
 
 interface UserRow {
   id: number;
@@ -9,10 +16,14 @@ interface UserRow {
   active: number;
 }
 
+const failedAttempts = new Map<string, { count: number; lockedUntil: number }>();
+const MAX_ATTEMPTS = 5;
+const LOCK_MS = 5 * 60 * 1000;
+
 export function authRoutes(db: DatabaseSync) {
   const router = Router();
 
-  router.get('/users', (_req, res) => {
+  router.get('/users', requireAdmin(db), (_req, res) => {
     const users = db
       .prepare('SELECT id, name, role, active FROM users WHERE active = 1 ORDER BY id ASC')
       .all();
@@ -20,38 +31,62 @@ export function authRoutes(db: DatabaseSync) {
   });
 
   router.post('/verify', (req, res) => {
+    const ip = req.ip || 'local';
+    const record = failedAttempts.get(ip);
+    if (record && record.lockedUntil > Date.now()) {
+      const mins = Math.ceil((record.lockedUntil - Date.now()) / 60000);
+      res.status(429).json({
+        error: `Demasiados intentos fallidos. Intenta de nuevo en ${mins} min.`,
+      });
+      return;
+    }
+
     const { pin, requiredRole } = req.body as { pin?: string; requiredRole?: 'admin' | 'cashier' };
     if (!pin) {
       res.status(400).json({ error: 'PIN requerido' });
       return;
     }
 
-    const user = db
-      .prepare('SELECT id, name, role, active FROM users WHERE pin = ? AND active = 1 LIMIT 1')
-      .get(String(pin)) as Omit<UserRow, 'pin'> | undefined;
+    const users = db
+      .prepare('SELECT id, name, role, pin, active FROM users WHERE active = 1')
+      .all() as unknown as UserRow[];
 
-    if (!user) {
+    const matched = users.find((u) => verifyPinHash(String(pin), u.pin));
+
+    if (!matched) {
+      const nextCount = (record?.count || 0) + 1;
+      failedAttempts.set(ip, {
+        count: nextCount,
+        lockedUntil: nextCount >= MAX_ATTEMPTS ? Date.now() + LOCK_MS : 0,
+      });
       res.status(401).json({ error: 'PIN incorrecto' });
       return;
     }
 
-    if (requiredRole === 'admin' && user.role !== 'admin') {
+    failedAttempts.delete(ip);
+
+    if (requiredRole === 'admin' && matched.role !== 'admin') {
       res.status(403).json({ error: 'Se requiere PIN de Administrador' });
       return;
     }
 
-    res.json(user);
+    const secret = getAuthSecret(db);
+    const user = { id: matched.id, name: matched.name, role: matched.role };
+    const token = signToken(user, secret);
+
+    res.json({ ...user, token });
   });
 
-  router.put('/users/:id/pin', (req, res) => {
+  router.put('/users/:id/pin', requireAdmin(db), (req, res) => {
     const id = Number(req.params.id);
     const { adminPin, newPin } = req.body as { adminPin?: string; newPin?: string };
 
-    const admin = db
-      .prepare(`SELECT id FROM users WHERE pin = ? AND role = 'admin' AND active = 1`)
-      .get(String(adminPin || ''));
+    const admins = db
+      .prepare(`SELECT id, pin FROM users WHERE role = 'admin' AND active = 1`)
+      .all() as Array<{ id: number; pin: string }>;
 
-    if (!admin) {
+    const validAdmin = admins.some((a) => verifyPinHash(String(adminPin || ''), a.pin));
+    if (!validAdmin) {
       res.status(403).json({ error: 'PIN de Administrador actual incorrecto' });
       return;
     }
@@ -61,7 +96,7 @@ export function authRoutes(db: DatabaseSync) {
       return;
     }
 
-    db.prepare('UPDATE users SET pin = ? WHERE id = ?').run(String(newPin), id);
+    db.prepare('UPDATE users SET pin = ? WHERE id = ?').run(hashPin(String(newPin)), id);
     res.json({ updated: true, id });
   });
 

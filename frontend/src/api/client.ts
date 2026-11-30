@@ -9,10 +9,38 @@ import type {
 } from '../types/pos';
 
 const BASE = '/api';
+const TOKEN_KEY = 'tacos_tagle_token';
+const USER_KEY = 'tacos_tagle_user';
+
+export function getStoredSession(): { token: string; user: PosUser } | null {
+  const token = sessionStorage.getItem(TOKEN_KEY);
+  const rawUser = sessionStorage.getItem(USER_KEY);
+  if (!token || !rawUser) return null;
+  try {
+    return { token, user: JSON.parse(rawUser) as PosUser };
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredSession(user: PosUser, token: string) {
+  sessionStorage.setItem(TOKEN_KEY, token);
+  sessionStorage.setItem(USER_KEY, JSON.stringify(user));
+}
+
+export function clearStoredSession() {
+  sessionStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(USER_KEY);
+}
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const token = sessionStorage.getItem(TOKEN_KEY);
   const res = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options?.headers || {}),
+    },
     ...options,
   });
 
@@ -95,11 +123,16 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getUsers: () => request<PosUser[]>('/auth/users'),
-  verifyPin: (pin: string, requiredRole?: 'admin' | 'cashier') =>
-    request<PosUser>('/auth/verify', {
+  verifyPin: async (pin: string, requiredRole?: 'admin' | 'cashier') => {
+    const user = await request<PosUser>('/auth/verify', {
       method: 'POST',
       body: JSON.stringify({ pin, requiredRole }),
-    }),
+    });
+    if (user.token) {
+      setStoredSession({ id: user.id, name: user.name, role: user.role }, user.token);
+    }
+    return user;
+  },
   updateUserPin: (userId: number, adminPin: string, newPin: string) =>
     request<{ updated: boolean }>(`/auth/users/${userId}/pin`, {
       method: 'PUT',

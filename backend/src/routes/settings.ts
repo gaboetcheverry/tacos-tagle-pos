@@ -2,16 +2,20 @@ import { Router } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import { getSettingsMap } from '../db/database.js';
 import { runDatabaseBackup } from '../db/backup.js';
+import { requireAdmin } from '../middleware/auth.js';
 import { printTicket } from '../services/printer.js';
 
 export function settingsRoutes(db: DatabaseSync) {
   const router = Router();
+  const adminOnly = requireAdmin(db);
 
   router.get('/', (_req, res) => {
-    res.json(getSettingsMap(db));
+    const map = getSettingsMap(db);
+    delete map.auth_secret;
+    res.json(map);
   });
 
-  router.put('/', (req, res) => {
+  router.put('/', adminOnly, (req, res) => {
     const entries = Object.entries(req.body || {});
     const upsert = db.prepare(
       `INSERT INTO settings (key, value) VALUES (?, ?)
@@ -29,10 +33,12 @@ export function settingsRoutes(db: DatabaseSync) {
       throw err;
     }
 
-    res.json(getSettingsMap(db));
+    const updated = getSettingsMap(db);
+    delete updated.auth_secret;
+    res.json(updated);
   });
 
-  router.post('/test-printer', async (_req, res) => {
+  router.post('/test-printer', adminOnly, async (_req, res) => {
     const settings = getSettingsMap(db);
     const result = await printTicket(
       {
@@ -59,7 +65,7 @@ export function settingsRoutes(db: DatabaseSync) {
     res.json(result);
   });
 
-  router.post('/backup', (_req, res) => {
+  router.post('/backup', adminOnly, (_req, res) => {
     const result = runDatabaseBackup(db);
     res.status(result.ok ? 200 : 500).json(result);
   });

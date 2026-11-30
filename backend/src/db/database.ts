@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import fs from 'node:fs';
+import { hashPin } from '../middleware/auth.js';
 
 const DB_PATH = process.env.DB_PATH || path.join(process.cwd(), 'tacos-tagle.db');
 
@@ -143,11 +144,23 @@ function seedUsers(db: DatabaseSync) {
   `);
 
   const row = db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number };
-  if (row.count > 0) return;
+  if (row.count > 0) {
+    // Migrate any legacy plaintext PINs to scrypt hashes
+    const existingUsers = db
+      .prepare('SELECT id, pin FROM users')
+      .all() as Array<{ id: number; pin: string }>;
+    const updatePin = db.prepare('UPDATE users SET pin = ? WHERE id = ?');
+    for (const u of existingUsers) {
+      if (!u.pin.startsWith('scrypt$')) {
+        updatePin.run(hashPin(u.pin), u.id);
+      }
+    }
+    return;
+  }
 
   const insert = db.prepare('INSERT INTO users (name, role, pin) VALUES (?, ?, ?)');
-  insert.run('Administrador', 'admin', '1234');
-  insert.run('Cajero 1', 'cashier', '0000');
+  insert.run('Administrador', 'admin', hashPin('1234'));
+  insert.run('Cajero 1', 'cashier', hashPin('0000'));
 }
 
 export function getSettingsMap(db: DatabaseSync): Record<string, string> {

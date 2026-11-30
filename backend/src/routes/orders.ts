@@ -2,6 +2,11 @@ import { Router } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import { getSettingsMap } from '../db/database.js';
 import {
+  requireAdmin,
+  requireAuth,
+  type AuthenticatedRequest,
+} from '../middleware/auth.js';
+import {
   printKitchenComanda,
   printPreBill,
   printTicket,
@@ -38,27 +43,53 @@ function getLocalDateStr(): string {
 
 export function orderRoutes(db: DatabaseSync) {
   const router = Router();
+  const authOnly = requireAuth(db);
+  const adminOnly = requireAdmin(db);
 
-  router.post('/', async (req, res) => {
+  router.post('/', authOnly, async (req: AuthenticatedRequest, res) => {
     const {
       items,
       orderType = 'Aquí',
       tableNumber = '',
       customerName = '',
       customerPhone = '',
-      subtotal,
       discount = 0,
-      total,
       paymentMethod = 'Efectivo',
       cashReceived = 0,
-      changeGiven = 0,
-      cashierName = 'Caja Principal',
       notes = '',
     } = req.body;
 
     if (!Array.isArray(items) || items.length === 0) {
       res.status(400).json({ error: 'La orden debe tener al menos un producto' });
       return;
+    }
+
+    // Recalculate prices and totals from authoritative DB product catalog
+    const productStmt = db.prepare('SELECT id, name, price, cost, available FROM products WHERE id = ?');
+    const verifiedItems: Array<TicketItem & { id?: number; cost?: number }> = [];
+    for (const rawItem of items) {
+      const qty = Math.max(1, Math.floor(Number(rawItem.qty || 1)));
+      const dbProd = rawItem.id
+        ? (productStmt.get(Number(rawItem.id)) as
+            | { id: number; name: string; price: number; cost: number; available: number }
+            | undefined)
+        : undefined;
+
+      if (!dbProd) {
+        res.status(400).json({ error: `Producto inválido o inexistente (ID ${rawItem.id})` });
+        return;
+      }
+
+      verifiedItems.push({
+        id: dbProd.id,
+        name: dbProd.name,
+        qty,
+        price: dbProd.price,
+        cost: dbProd.cost,
+        subtotal: dbProd.price * qty,
+        modifiers: Array.isArray(rawItem.modifiers) ? rawItem.modifiers : [],
+        notes: String(rawItem.notes || ''),
+      });
     }
 
     const today = getLocalDateStr();
@@ -70,11 +101,14 @@ export function orderRoutes(db: DatabaseSync) {
       .get(today) as { maxTicket: number | null };
 
     const ticketNumber = (lastTicket?.maxTicket || 0) + 1;
-    const computedSubtotal =
-      typeof subtotal === 'number'
-        ? subtotal
-        : items.reduce((s: number, i: TicketItem) => s + Number(i.subtotal || i.price * i.qty), 0);
-    const computedTotal = typeof total === 'number' ? total : Math.max(0, computedSubtotal - Number(discount || 0));
+    const computedSubtotal = verifiedItems.reduce((s, i) => s + i.subtotal, 0);
+    const safeDiscount = Math.min(computedSubtotal, Math.max(0, Number(discount || 0)));
+    const computedTotal = Math.max(0, computedSubtotal - safeDiscount);
+    const safeCashReceived =
+      paymentMethod === 'Efectivo' ? Math.max(0, Number(cashReceived || computedTotal)) : 0;
+    const safeChangeGiven =
+      paymentMethod === 'Efectivo' ? Math.max(0, safeCashReceived - computedTotal) : 0;
+    const cashierName = req.user?.name || 'Caja Principal';
 
     db.exec('BEGIN');
     let insertedId: number | bigint;
@@ -93,13 +127,13 @@ export function orderRoutes(db: DatabaseSync) {
           tableNumber,
           customerName,
           customerPhone,
-          JSON.stringify(items),
+          JSON.stringify(verifiedItems),
           computedSubtotal,
-          Number(discount || 0),
+          safeDiscount,
           computedTotal,
           paymentMethod,
-          Number(cashReceived || 0),
-          Number(changeGiven || 0),
+          safeCashReceived,
+          safeChangeGiven,
           cashierName,
           notes
         );
@@ -107,7 +141,7 @@ export function orderRoutes(db: DatabaseSync) {
       insertedId = result.lastInsertRowid;
 
       // Update tracked stock if applicable
-      for (const item of items) {
+      for (const item of verifiedItems) {
         if (item.id) {
           db.prepare(
             `UPDATE products
@@ -153,13 +187,13 @@ export function orderRoutes(db: DatabaseSync) {
         orderType,
         tableNumber,
         customerName,
-        items,
+        items: verifiedItems,
         subtotal: computedSubtotal,
-        discount: Number(discount || 0),
+        discount: safeDiscount,
         total: computedTotal,
         paymentMethod,
-        cashReceived: Number(cashReceived || 0),
-        changeGiven: Number(changeGiven || 0),
+        cashReceived: safeCashReceived,
+        changeGiven: safeChangeGiven,
         businessName: settings.business_name,
         address: settings.address,
         phone: settings.phone,
@@ -179,7 +213,7 @@ export function orderRoutes(db: DatabaseSync) {
     });
   });
 
-  router.get('/today', (_req, res) => {
+  router.get('/today', authOnly, (_req, res) => {
     const today = getLocalDateStr();
     const rows = db
       .prepare(
@@ -197,7 +231,7 @@ export function orderRoutes(db: DatabaseSync) {
     );
   });
 
-  router.get('/kitchen', (_req, res) => {
+  router.get('/kitchen', authOnly, (_req, res) => {
     const today = getLocalDateStr();
     const rows = db
       .prepare(
@@ -216,12 +250,17 @@ export function orderRoutes(db: DatabaseSync) {
     );
   });
 
-  router.patch('/:id/status', (req, res) => {
+  router.patch('/:id/status', authOnly, (req: AuthenticatedRequest, res) => {
     const id = Number(req.params.id);
     const { status } = req.body;
     const allowed = ['Preparando', 'Listo', 'Entregado', 'Cancelado'];
     if (!allowed.includes(status)) {
       res.status(400).json({ error: 'Estado inválido' });
+      return;
+    }
+
+    if (status === 'Cancelado' && req.user?.role !== 'admin') {
+      res.status(403).json({ error: 'Solo un Administrador puede cancelar órdenes' });
       return;
     }
 
@@ -257,7 +296,7 @@ export function orderRoutes(db: DatabaseSync) {
     res.json({ id, status });
   });
 
-  router.post('/:id/reprint', async (req, res) => {
+  router.post('/:id/reprint', authOnly, async (req, res) => {
     const id = Number(req.params.id);
     const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as unknown as OrderRow | undefined;
     if (!order) {
@@ -294,7 +333,7 @@ export function orderRoutes(db: DatabaseSync) {
     res.json(printResult);
   });
 
-  router.post('/:id/print-comanda', async (req, res) => {
+  router.post('/:id/print-comanda', authOnly, async (req, res) => {
     const id = Number(req.params.id);
     const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as unknown as OrderRow | undefined;
     if (!order) {
@@ -324,7 +363,7 @@ export function orderRoutes(db: DatabaseSync) {
     res.json(printResult);
   });
 
-  router.post('/print-prebill', async (req, res) => {
+  router.post('/print-prebill', authOnly, async (req, res) => {
     const { items, orderType = 'Aquí', tableNumber = '', customerName = '', subtotal = 0, discount = 0, total = 0 } =
       req.body;
     const settings = getSettingsMap(db);
@@ -352,7 +391,7 @@ export function orderRoutes(db: DatabaseSync) {
     res.json(printResult);
   });
 
-  router.get('/stats', (_req, res) => {
+  router.get('/stats', adminOnly, (_req, res) => {
     const today = getLocalDateStr();
     const rows = db
       .prepare(

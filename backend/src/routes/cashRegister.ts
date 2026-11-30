@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
+import { requireAdmin, requireAuth } from '../middleware/auth.js';
 
 interface RegisterRow {
   id: number;
@@ -20,8 +21,10 @@ interface RegisterRow {
 
 export function cashRegisterRoutes(db: DatabaseSync) {
   const router = Router();
+  const authOnly = requireAuth(db);
+  const adminOnly = requireAdmin(db);
 
-  router.get('/current', (_req, res) => {
+  router.get('/current', authOnly, (_req, res) => {
     const current = db
       .prepare(`SELECT * FROM cash_register WHERE status = 'open' ORDER BY id DESC LIMIT 1`)
       .get() as unknown as RegisterRow | undefined;
@@ -53,7 +56,7 @@ export function cashRegisterRoutes(db: DatabaseSync) {
     });
   });
 
-  router.post('/open', (req, res) => {
+  router.post('/open', adminOnly, (req, res) => {
     const existing = db
       .prepare(`SELECT id FROM cash_register WHERE status = 'open' LIMIT 1`)
       .get();
@@ -74,7 +77,7 @@ export function cashRegisterRoutes(db: DatabaseSync) {
     res.status(201).json(created);
   });
 
-  router.post('/movement', (req, res) => {
+  router.post('/movement', adminOnly, (req, res) => {
     const current = db
       .prepare(`SELECT id FROM cash_register WHERE status = 'open' ORDER BY id DESC LIMIT 1`)
       .get() as { id: number } | undefined;
@@ -98,7 +101,7 @@ export function cashRegisterRoutes(db: DatabaseSync) {
     res.status(201).json(created);
   });
 
-  router.post('/close', (req, res) => {
+  router.post('/close', adminOnly, (req, res) => {
     const current = db
       .prepare(`SELECT * FROM cash_register WHERE status = 'open' ORDER BY id DESC LIMIT 1`)
       .get() as unknown as RegisterRow | undefined;
@@ -134,7 +137,7 @@ export function cashRegisterRoutes(db: DatabaseSync) {
     res.json(closed);
   });
 
-  router.get('/history', (_req, res) => {
+  router.get('/history', adminOnly, (_req, res) => {
     const rows = db
       .prepare(`SELECT * FROM cash_register ORDER BY id DESC LIMIT 20`)
       .all();
