@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
+import { logAudit } from '../db/audit.js';
 import {
   getAuthSecret,
   hashPin,
   requireAdmin,
   signToken,
   verifyPinHash,
+  type AuthenticatedRequest,
 } from '../middleware/auth.js';
 
 interface UserRow {
@@ -55,9 +57,15 @@ export function authRoutes(db: DatabaseSync) {
 
     if (!matched) {
       const nextCount = (record?.count || 0) + 1;
+      const locked = nextCount >= MAX_ATTEMPTS;
       failedAttempts.set(ip, {
         count: nextCount,
-        lockedUntil: nextCount >= MAX_ATTEMPTS ? Date.now() + LOCK_MS : 0,
+        lockedUntil: locked ? Date.now() + LOCK_MS : 0,
+      });
+      logAudit(db, {
+        action: locked ? 'AUTH_LOCKOUT' : 'AUTH_FAILED',
+        details: `Intento fallido #${nextCount}`,
+        ip,
       });
       res.status(401).json({ error: 'PIN incorrecto' });
       return;
@@ -74,10 +82,19 @@ export function authRoutes(db: DatabaseSync) {
     const user = { id: matched.id, name: matched.name, role: matched.role };
     const token = signToken(user, secret);
 
+    logAudit(db, {
+      userId: matched.id,
+      userName: matched.name,
+      userRole: matched.role,
+      action: 'AUTH_LOGIN',
+      details: `Inicio de sesión (${matched.role})`,
+      ip,
+    });
+
     res.json({ ...user, token });
   });
 
-  router.put('/users/:id/pin', requireAdmin(db), (req, res) => {
+  router.put('/users/:id/pin', requireAdmin(db), (req: AuthenticatedRequest, res) => {
     const id = Number(req.params.id);
     const { adminPin, newPin } = req.body as { adminPin?: string; newPin?: string };
 
@@ -97,6 +114,14 @@ export function authRoutes(db: DatabaseSync) {
     }
 
     db.prepare('UPDATE users SET pin = ? WHERE id = ?').run(hashPin(String(newPin)), id);
+    logAudit(db, {
+      userId: req.user?.id,
+      userName: req.user?.name,
+      userRole: req.user?.role,
+      action: 'PIN_CHANGED',
+      details: `PIN actualizado para usuario ID ${id}`,
+      ip: req.ip,
+    });
     res.json({ updated: true, id });
   });
 

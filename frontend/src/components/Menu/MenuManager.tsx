@@ -175,6 +175,7 @@ export function MenuManager({ products, onRefresh }: MenuManagerProps) {
       )}
 
       <div className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden">
+        <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="bg-zinc-950 text-zinc-400 text-xs uppercase border-b border-zinc-800">
             <tr>
@@ -271,6 +272,7 @@ export function MenuManager({ products, onRefresh }: MenuManagerProps) {
             })}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

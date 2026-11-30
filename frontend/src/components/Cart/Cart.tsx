@@ -12,6 +12,7 @@ import {
   Utensils,
   Bike,
   Tag,
+  X,
 } from 'lucide-react';
 import { useCartStore } from '../../store/useCartStore';
 import { api } from '../../api/client';
@@ -20,6 +21,7 @@ import { ItemModifierModal } from './ItemModifierModal';
 
 interface CartProps {
   onOrderCreated: (order: Order, mode?: PrintDocMode) => void;
+  onCloseMobile?: () => void;
 }
 
 const ORDER_TYPES: Array<{ value: OrderType; label: string; icon: typeof Utensils }> = [
@@ -34,7 +36,7 @@ const PAYMENT_METHODS: Array<{ value: PaymentMethod; icon: typeof Banknote }> = 
   { value: 'Transferencia', icon: Smartphone },
 ];
 
-export function Cart({ onOrderCreated }: CartProps) {
+export function Cart({ onOrderCreated, onCloseMobile }: CartProps) {
   const {
     items,
     orderType,
@@ -159,14 +161,26 @@ export function Cart({ onOrderCreated }: CartProps) {
             {totalCount} {totalCount === 1 ? 'producto' : 'productos'}
           </p>
         </div>
-        {items.length > 0 && (
-          <button
-            onClick={clear}
-            className="text-xs px-2.5 py-1 rounded-lg bg-black/25 hover:bg-black/40 text-white/90 transition cursor-pointer"
-          >
-            Limpiar
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {items.length > 0 && (
+            <button
+              onClick={clear}
+              className="text-xs px-2.5 py-1 rounded-lg bg-black/25 hover:bg-black/40 text-white/90 transition cursor-pointer"
+            >
+              Limpiar
+            </button>
+          )}
+          {onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              className="md:hidden p-1.5 rounded-lg bg-black/25 hover:bg-black/40 text-white cursor-pointer"
+              title="Volver al menú"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Order Type & Table / Customer */}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Flame, Plus, Search, Sparkles } from 'lucide-react';
+import { Flame, Plus, Search, ShoppingBag, Sparkles } from 'lucide-react';
 import { useCartStore } from '../../store/useCartStore';
 import { Cart } from '../Cart/Cart';
 import type { Order, PrintDocMode, Product, SettingsMap } from '../../types/pos';
@@ -14,7 +14,11 @@ export function POSScreen({ products, settings, onOrderCreated }: POSScreenProps
   const [category, setCategory] = useState<string>('Todos');
   const [search, setSearch] = useState<string>('');
   const [flashId, setFlashId] = useState<number | null>(null);
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const addItem = useCartStore((s) => s.addItem);
+  const cartItems = useCartStore((s) => s.items);
+  const cartTotal = useCartStore((s) => s.total());
+  const cartCount = cartItems.reduce((acc, i) => acc + i.qty, 0);
 
   const categories = useMemo(() => {
     const cats = Array.from(new Set(products.map((p) => p.category)));
@@ -40,9 +44,9 @@ export function POSScreen({ products, settings, onOrderCreated }: POSScreenProps
   };
 
   return (
-    <div className="flex flex-1 min-h-0 overflow-hidden">
+    <div className="relative flex flex-1 min-h-0 overflow-hidden">
       {/* Left: Menu Grid */}
-      <div className="flex-1 flex flex-col min-w-0 p-5 overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 p-3 sm:p-5 overflow-hidden">
         {/* Top bar: Search & Category Pills */}
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-4">
           <div className="relative flex-1 max-w-md">
@@ -171,8 +175,33 @@ export function POSScreen({ products, settings, onOrderCreated }: POSScreenProps
         </div>
       </div>
 
-      {/* Right: Cart Panel */}
-      <Cart onOrderCreated={onOrderCreated} />
+      {/* Floating Mobile Cart Button */}
+      <button
+        type="button"
+        onClick={() => setMobileCartOpen(true)}
+        className="md:hidden fixed bottom-4 left-4 right-4 z-30 py-3.5 px-5 rounded-2xl bg-red-600 hover:bg-red-500 text-white font-extrabold text-sm shadow-2xl shadow-red-900/50 flex items-center justify-between cursor-pointer"
+      >
+        <span className="flex items-center gap-2">
+          <ShoppingBag className="w-5 h-5" />
+          Ver Orden ({cartCount})
+        </span>
+        <span className="font-mono-num text-base text-amber-300">${cartTotal.toFixed(2)}</span>
+      </button>
+
+      {/* Right: Cart Panel (Drawer on mobile, fixed side panel on md+) */}
+      <div
+        className={`${
+          mobileCartOpen ? 'fixed inset-0 z-40 flex' : 'hidden'
+        } md:static md:z-auto md:flex shrink-0`}
+      >
+        <Cart
+          onCloseMobile={() => setMobileCartOpen(false)}
+          onOrderCreated={(order, mode) => {
+            setMobileCartOpen(false);
+            onOrderCreated(order, mode);
+          }}
+        />
+      </div>
     </div>
   );
 }

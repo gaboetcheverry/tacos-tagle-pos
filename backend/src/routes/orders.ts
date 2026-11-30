@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import { getSettingsMap } from '../db/database.js';
+import { logAudit } from '../db/audit.js';
 import {
   requireAdmin,
   requireAuth,
@@ -179,6 +180,15 @@ export function orderRoutes(db: DatabaseSync) {
 
     const createdOrder = db.prepare('SELECT * FROM orders WHERE id = ?').get(insertedId) as unknown as OrderRow;
 
+    logAudit(db, {
+      userId: req.user?.id,
+      userName: cashierName,
+      userRole: req.user?.role,
+      action: 'ORDER_CREATED',
+      details: `Ticket #${ticketNumber} (${orderType}) Total $${computedTotal.toFixed(2)} [${paymentMethod}]`,
+      ip: req.ip,
+    });
+
     // Non-blocking thermal print attempt
     const settings = getSettingsMap(db);
     const printResult = await printTicket(
@@ -213,7 +223,7 @@ export function orderRoutes(db: DatabaseSync) {
     });
   });
 
-  router.get('/today', authOnly, (_req, res) => {
+  router.get('/today', authOnly, (req: AuthenticatedRequest, res) => {
     const today = getLocalDateStr();
     const rows = db
       .prepare(
@@ -223,9 +233,14 @@ export function orderRoutes(db: DatabaseSync) {
       )
       .all(today) as unknown as OrderRow[];
 
+    const isAdmin = req.user?.role === 'admin';
     res.json(
       rows.map((r) => ({
         ...r,
+        customer_phone:
+          !isAdmin && r.customer_phone && r.customer_phone.length > 4
+            ? `${'*'.repeat(r.customer_phone.length - 4)}${r.customer_phone.slice(-4)}`
+            : r.customer_phone,
         items: JSON.parse(r.items),
       }))
     );
@@ -293,6 +308,16 @@ export function orderRoutes(db: DatabaseSync) {
     }
 
     db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, id);
+    if (status === 'Cancelado') {
+      logAudit(db, {
+        userId: req.user?.id,
+        userName: req.user?.name,
+        userRole: req.user?.role,
+        action: 'ORDER_CANCELLED',
+        details: `Ticket #${existing.ticket_number} cancelado ($${existing.total.toFixed(2)})`,
+        ip: req.ip,
+      });
+    }
     res.json({ id, status });
   });
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Database, KeyRound, Printer, Save, Settings as SettingsIcon } from 'lucide-react';
+import { Database, Download, History, KeyRound, Printer, Save, Settings as SettingsIcon } from 'lucide-react';
 import { api } from '../../api/client';
-import type { PosUser, SettingsMap } from '../../types/pos';
+import type { AuditLogEntry, PosUser, SettingsMap } from '../../types/pos';
 
 interface SettingsViewProps {
   settings: SettingsMap;
@@ -18,12 +18,14 @@ export function SettingsView({ settings, onUpdated }: SettingsViewProps) {
   const [newPin, setNewPin] = useState('');
   const [pinMsg, setPinMsg] = useState('');
   const [backupMsg, setBackupMsg] = useState('');
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
 
   useEffect(() => {
     api.getUsers().then((list) => {
       setUsers(list);
       if (list.length > 0) setSelectedUserId(list[0].id);
     });
+    api.getAuditLogs().then(setAuditLogs).catch(() => {});
   }, []);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -226,19 +228,66 @@ export function SettingsView({ settings, onUpdated }: SettingsViewProps) {
                 Se genera un respaldo diario automático en <code className="text-zinc-300">backend/backups/</code> (últimos 30 días).
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleBackup}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer shrink-0"
-            >
-              Respaldar Ahora
-            </button>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleBackup}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer"
+              >
+                Respaldar Ahora
+              </button>
+              <button
+                type="button"
+                onClick={() => api.downloadBackup()}
+                className="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Descargar .db
+              </button>
+            </div>
           </div>
           {backupMsg && (
             <p className="text-xs px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-emerald-300">
               {backupMsg}
             </p>
           )}
+        </div>
+
+        {/* Audit Logs */}
+        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-sm text-white flex items-center gap-2">
+              <History className="w-4 h-4 text-sky-400" />
+              Bitácora de Auditoría y Trazabilidad
+            </h3>
+            <button
+              type="button"
+              onClick={() => api.getAuditLogs().then(setAuditLogs)}
+              className="text-xs text-zinc-400 hover:text-white cursor-pointer"
+            >
+              Actualizar
+            </button>
+          </div>
+          <div className="max-h-60 overflow-y-auto space-y-1.5 text-xs">
+            {auditLogs.length === 0 ? (
+              <p className="text-zinc-500">Sin registros aún.</p>
+            ) : (
+              auditLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-1"
+                >
+                  <div>
+                    <span className="font-bold text-amber-400 mr-2">{log.action}</span>
+                    <span className="text-zinc-200">{log.details}</span>
+                  </div>
+                  <div className="text-zinc-500 font-mono-num shrink-0">
+                    {log.user_name} · {new Date(log.created_at + 'Z').toLocaleString('es-MX')}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         </div>
 
         {/* PIN Management */}

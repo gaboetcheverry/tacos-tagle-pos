@@ -1,4 +1,5 @@
 import type {
+  AuditLogEntry,
   DailyStats,
   Order,
   OrderStatus,
@@ -113,6 +114,21 @@ export const api = {
     request<{ ok: boolean; fileName?: string; message: string }>('/settings/backup', {
       method: 'POST',
     }),
+  downloadBackup: async () => {
+    const token = sessionStorage.getItem(TOKEN_KEY);
+    const res = await fetch(`${BASE}/settings/backup/download`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error('Error al descargar respaldo');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tacos-tagle-backup-${new Date().toISOString().slice(0, 10)}.db`;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+  getAuditLogs: () => request<AuditLogEntry[]>('/settings/audit-logs'),
   printComanda: (orderId: number) =>
     request<{ printed: boolean; message: string }>(`/orders/${orderId}/print-comanda`, {
       method: 'POST',

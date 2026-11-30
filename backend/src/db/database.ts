@@ -29,6 +29,18 @@ function migrateSchema(db: DatabaseSync) {
   if (!cols.some((c) => c.name === 'cost')) {
     db.exec('ALTER TABLE products ADD COLUMN cost REAL NOT NULL DEFAULT 0;');
   }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
+      user_name TEXT NOT NULL DEFAULT 'Sistema',
+      user_role TEXT NOT NULL DEFAULT 'system',
+      action TEXT NOT NULL,
+      details TEXT DEFAULT '',
+      ip TEXT DEFAULT '',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
 }
 
 function seedProducts(db: DatabaseSync) {

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
-import { requireAdmin, requireAuth } from '../middleware/auth.js';
+import { logAudit } from '../db/audit.js';
+import { requireAdmin, requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 
 interface RegisterRow {
   id: number;
@@ -56,7 +57,7 @@ export function cashRegisterRoutes(db: DatabaseSync) {
     });
   });
 
-  router.post('/open', adminOnly, (req, res) => {
+  router.post('/open', adminOnly, (req: AuthenticatedRequest, res) => {
     const existing = db
       .prepare(`SELECT id FROM cash_register WHERE status = 'open' LIMIT 1`)
       .get();
@@ -73,11 +74,20 @@ export function cashRegisterRoutes(db: DatabaseSync) {
       )
       .run(Number(initialAmount || 0), cashierName, notes);
 
+    logAudit(db, {
+      userId: req.user?.id,
+      userName: req.user?.name,
+      userRole: req.user?.role,
+      action: 'REGISTER_OPEN',
+      details: `Fondo inicial $${Number(initialAmount || 0).toFixed(2)} (${cashierName})`,
+      ip: req.ip,
+    });
+
     const created = db.prepare('SELECT * FROM cash_register WHERE id = ?').get(result.lastInsertRowid);
     res.status(201).json(created);
   });
 
-  router.post('/movement', adminOnly, (req, res) => {
+  router.post('/movement', adminOnly, (req: AuthenticatedRequest, res) => {
     const current = db
       .prepare(`SELECT id FROM cash_register WHERE status = 'open' ORDER BY id DESC LIMIT 1`)
       .get() as { id: number } | undefined;
@@ -97,11 +107,20 @@ export function cashRegisterRoutes(db: DatabaseSync) {
       .prepare(`INSERT INTO cash_movements (register_id, type, amount, reason) VALUES (?, ?, ?, ?)`)
       .run(current.id, type, Number(amount), String(reason).trim());
 
+    logAudit(db, {
+      userId: req.user?.id,
+      userName: req.user?.name,
+      userRole: req.user?.role,
+      action: type === 'retiro' ? 'CASH_WITHDRAWAL' : 'CASH_DEPOSIT',
+      details: `$${Number(amount).toFixed(2)} — ${String(reason).trim()}`,
+      ip: req.ip,
+    });
+
     const created = db.prepare('SELECT * FROM cash_movements WHERE id = ?').get(result.lastInsertRowid);
     res.status(201).json(created);
   });
 
-  router.post('/close', adminOnly, (req, res) => {
+  router.post('/close', adminOnly, (req: AuthenticatedRequest, res) => {
     const current = db
       .prepare(`SELECT * FROM cash_register WHERE status = 'open' ORDER BY id DESC LIMIT 1`)
       .get() as unknown as RegisterRow | undefined;
@@ -132,6 +151,15 @@ export function cashRegisterRoutes(db: DatabaseSync) {
            status = 'closed'
        WHERE id = ?`
     ).run(counted, expectedAmount, difference, notes || current.notes, current.id);
+
+    logAudit(db, {
+      userId: req.user?.id,
+      userName: req.user?.name,
+      userRole: req.user?.role,
+      action: 'REGISTER_CLOSE',
+      details: `Contado $${counted.toFixed(2)} | Esperado $${expectedAmount.toFixed(2)} | Dif $${difference.toFixed(2)}`,
+      ip: req.ip,
+    });
 
     const closed = db.prepare('SELECT * FROM cash_register WHERE id = ?').get(current.id);
     res.json(closed);

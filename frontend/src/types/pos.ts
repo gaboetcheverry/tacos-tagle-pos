@@ -135,3 +135,14 @@ export interface PosUser {
   active?: number;
   token?: string;
 }
+
+export interface AuditLogEntry {
+  id: number;
+  user_id: number | null;
+  user_name: string;
+  user_role: string;
+  action: string;
+  details: string;
+  ip: string;
+  created_at: string;
+}

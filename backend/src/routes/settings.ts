@@ -2,7 +2,8 @@ import { Router } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import { getSettingsMap } from '../db/database.js';
 import { runDatabaseBackup } from '../db/backup.js';
-import { requireAdmin } from '../middleware/auth.js';
+import { logAudit } from '../db/audit.js';
+import { requireAdmin, type AuthenticatedRequest } from '../middleware/auth.js';
 import { printTicket } from '../services/printer.js';
 
 export function settingsRoutes(db: DatabaseSync) {
@@ -65,9 +66,41 @@ export function settingsRoutes(db: DatabaseSync) {
     res.json(result);
   });
 
-  router.post('/backup', adminOnly, (_req, res) => {
+  router.post('/backup', adminOnly, (req: AuthenticatedRequest, res) => {
     const result = runDatabaseBackup(db);
+    logAudit(db, {
+      userId: req.user?.id,
+      userName: req.user?.name,
+      userRole: req.user?.role,
+      action: 'DB_BACKUP',
+      details: result.message,
+      ip: req.ip,
+    });
     res.status(result.ok ? 200 : 500).json(result);
+  });
+
+  router.get('/backup/download', adminOnly, (req: AuthenticatedRequest, res) => {
+    const result = runDatabaseBackup(db);
+    if (!result.ok || !result.filePath) {
+      res.status(500).json({ error: result.message });
+      return;
+    }
+    logAudit(db, {
+      userId: req.user?.id,
+      userName: req.user?.name,
+      userRole: req.user?.role,
+      action: 'DB_BACKUP_DOWNLOAD',
+      details: result.fileName || 'backup.db',
+      ip: req.ip,
+    });
+    res.download(result.filePath, result.fileName || 'tacos-tagle-backup.db');
+  });
+
+  router.get('/audit-logs', adminOnly, (_req, res) => {
+    const rows = db
+      .prepare('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 100')
+      .all();
+    res.json(rows);
   });
 
   return router;
