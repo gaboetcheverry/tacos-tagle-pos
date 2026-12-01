@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS orders (
   discount REAL NOT NULL DEFAULT 0,
   total REAL NOT NULL,
   payment_method TEXT NOT NULL DEFAULT 'Efectivo',
+  payment_status TEXT NOT NULL DEFAULT 'paid',
   cash_received REAL DEFAULT 0,
   change_given REAL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'Preparando',

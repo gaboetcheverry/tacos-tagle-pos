@@ -1,14 +1,16 @@
 import { create } from 'zustand';
-import type { CartItem, OrderType, Product } from '../types/pos';
+import type { CartItem, Order, OrderType, Product } from '../types/pos';
 
 interface CartState {
   items: CartItem[];
+  activeOpenOrder: Order | null;
   orderType: OrderType;
   tableNumber: string;
   customerName: string;
   customerPhone: string;
   discount: number;
   orderNotes: string;
+  setActiveOpenOrder: (order: Order | null) => void;
   addItem: (p: Product) => void;
   updateQty: (lineId: string, qty: number) => void;
   updateItemCustomization: (lineId: string, modifiers: string[], notes: string) => void;
@@ -26,12 +28,24 @@ interface CartState {
 
 export const useCartStore = create<CartState>((set, get) => ({
   items: [],
+  activeOpenOrder: null,
   orderType: 'Aquí',
   tableNumber: '',
   customerName: '',
   customerPhone: '',
   discount: 0,
   orderNotes: '',
+
+  setActiveOpenOrder: (activeOpenOrder) =>
+    set({
+      activeOpenOrder,
+      items: [],
+      orderType: activeOpenOrder?.order_type || 'Aquí',
+      tableNumber: activeOpenOrder?.table_number || '',
+      customerName: activeOpenOrder?.customer_name || '',
+      customerPhone: activeOpenOrder?.customer_phone || '',
+      discount: activeOpenOrder?.discount || 0,
+    }),
 
   addItem: (p) =>
     set((s) => {
@@ -93,6 +107,7 @@ export const useCartStore = create<CartState>((set, get) => ({
   clear: () =>
     set({
       items: [],
+      activeOpenOrder: null,
       tableNumber: '',
       customerName: '',
       customerPhone: '',

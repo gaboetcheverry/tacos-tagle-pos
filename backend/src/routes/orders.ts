@@ -26,6 +26,7 @@ interface OrderRow {
   discount: number;
   total: number;
   payment_method: string;
+  payment_status: string;
   cash_received: number;
   change_given: number;
   status: string;
@@ -56,9 +57,12 @@ export function orderRoutes(db: DatabaseSync) {
       customerPhone = '',
       discount = 0,
       paymentMethod = 'Efectivo',
+      paymentStatus = 'paid',
       cashReceived = 0,
       notes = '',
     } = req.body;
+
+    const isOpenTab = paymentStatus === 'open';
 
     if (!Array.isArray(items) || items.length === 0) {
       res.status(400).json({ error: 'La orden debe tener al menos un producto' });
@@ -105,10 +109,16 @@ export function orderRoutes(db: DatabaseSync) {
     const computedSubtotal = verifiedItems.reduce((s, i) => s + i.subtotal, 0);
     const safeDiscount = Math.min(computedSubtotal, Math.max(0, Number(discount || 0)));
     const computedTotal = Math.max(0, computedSubtotal - safeDiscount);
-    const safeCashReceived =
-      paymentMethod === 'Efectivo' ? Math.max(0, Number(cashReceived || computedTotal)) : 0;
-    const safeChangeGiven =
-      paymentMethod === 'Efectivo' ? Math.max(0, safeCashReceived - computedTotal) : 0;
+    const safeCashReceived = isOpenTab
+      ? 0
+      : paymentMethod === 'Efectivo'
+      ? Math.max(0, Number(cashReceived || computedTotal))
+      : 0;
+    const safeChangeGiven = isOpenTab
+      ? 0
+      : paymentMethod === 'Efectivo'
+      ? Math.max(0, safeCashReceived - computedTotal)
+      : 0;
     const cashierName = req.user?.name || 'Caja Principal';
 
     db.exec('BEGIN');
@@ -118,9 +128,9 @@ export function orderRoutes(db: DatabaseSync) {
         .prepare(
           `INSERT INTO orders (
             ticket_number, order_type, table_number, customer_name, customer_phone,
-            items, subtotal, discount, total, payment_method, cash_received, change_given,
+            items, subtotal, discount, total, payment_method, payment_status, cash_received, change_given,
             status, cashier_name, notes
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Preparando', ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Preparando', ?, ?)`
         )
         .run(
           ticketNumber,
@@ -132,7 +142,8 @@ export function orderRoutes(db: DatabaseSync) {
           computedSubtotal,
           safeDiscount,
           computedTotal,
-          paymentMethod,
+          isOpenTab ? 'Pendiente' : paymentMethod,
+          isOpenTab ? 'open' : 'paid',
           safeCashReceived,
           safeChangeGiven,
           cashierName,
@@ -152,24 +163,26 @@ export function orderRoutes(db: DatabaseSync) {
         }
       }
 
-      // Update open cash register totals
-      const openRegister = db
-        .prepare(`SELECT id FROM cash_register WHERE status = 'open' ORDER BY id DESC LIMIT 1`)
-        .get() as { id: number } | undefined;
+      // Update open cash register totals only when paid
+      if (!isOpenTab) {
+        const openRegister = db
+          .prepare(`SELECT id FROM cash_register WHERE status = 'open' ORDER BY id DESC LIMIT 1`)
+          .get() as { id: number } | undefined;
 
-      if (openRegister) {
-        const cashDelta = paymentMethod === 'Efectivo' ? computedTotal : 0;
-        const cardDelta = paymentMethod === 'Tarjeta' ? computedTotal : 0;
-        const transferDelta = paymentMethod === 'Transferencia' ? computedTotal : 0;
+        if (openRegister) {
+          const cashDelta = paymentMethod === 'Efectivo' ? computedTotal : 0;
+          const cardDelta = paymentMethod === 'Tarjeta' ? computedTotal : 0;
+          const transferDelta = paymentMethod === 'Transferencia' ? computedTotal : 0;
 
-        db.prepare(
-          `UPDATE cash_register
-           SET sales_total = sales_total + ?,
-               cash_sales = cash_sales + ?,
-               card_sales = card_sales + ?,
-               transfer_sales = transfer_sales + ?
-           WHERE id = ?`
-        ).run(computedTotal, cashDelta, cardDelta, transferDelta, openRegister.id);
+          db.prepare(
+            `UPDATE cash_register
+             SET sales_total = sales_total + ?,
+                 cash_sales = cash_sales + ?,
+                 card_sales = card_sales + ?,
+                 transfer_sales = transfer_sales + ?
+             WHERE id = ?`
+          ).run(computedTotal, cashDelta, cardDelta, transferDelta, openRegister.id);
+        }
       }
 
       db.exec('COMMIT');
@@ -184,26 +197,226 @@ export function orderRoutes(db: DatabaseSync) {
       userId: req.user?.id,
       userName: cashierName,
       userRole: req.user?.role,
-      action: 'ORDER_CREATED',
-      details: `Ticket #${ticketNumber} (${orderType}) Total $${computedTotal.toFixed(2)} [${paymentMethod}]`,
+      action: isOpenTab ? 'TAB_OPENED' : 'ORDER_CREATED',
+      details: `Ticket #${ticketNumber} (${orderType}) Total $${computedTotal.toFixed(2)} [${
+        isOpenTab ? 'Cuenta abierta' : paymentMethod
+      }]`,
       ip: req.ip,
     });
 
     // Non-blocking thermal print attempt
     const settings = getSettingsMap(db);
+    const printResult = isOpenTab
+      ? await printKitchenComanda(
+          {
+            ticketNumber,
+            orderType,
+            tableNumber,
+            customerName,
+            items: verifiedItems,
+            subtotal: computedSubtotal,
+            discount: safeDiscount,
+            total: computedTotal,
+          },
+          {
+            enabled: settings.printer_enabled === 'true',
+            ip: settings.printer_ip || '192.168.1.100',
+            port: Number(settings.printer_port || 9100),
+          }
+        )
+      : await printTicket(
+          {
+            ticketNumber,
+            orderType,
+            tableNumber,
+            customerName,
+            items: verifiedItems,
+            subtotal: computedSubtotal,
+            discount: safeDiscount,
+            total: computedTotal,
+            paymentMethod,
+            cashReceived: safeCashReceived,
+            changeGiven: safeChangeGiven,
+            businessName: settings.business_name,
+            address: settings.address,
+            phone: settings.phone,
+            footer: settings.ticket_footer,
+          },
+          {
+            enabled: settings.printer_enabled === 'true',
+            ip: settings.printer_ip || '192.168.1.100',
+            port: Number(settings.printer_port || 9100),
+          }
+        );
+
+    res.status(201).json({
+      ...createdOrder,
+      items: JSON.parse(createdOrder.items),
+      printResult,
+    });
+  });
+
+  router.get('/open', authOnly, (_req, res) => {
+    const rows = db
+      .prepare(
+        `SELECT * FROM orders
+         WHERE payment_status = 'open' AND status != 'Cancelado'
+         ORDER BY id DESC`
+      )
+      .all() as unknown as OrderRow[];
+
+    res.json(
+      rows.map((r) => ({
+        ...r,
+        items: JSON.parse(r.items),
+      }))
+    );
+  });
+
+  router.post('/:id/add-items', authOnly, (req: AuthenticatedRequest, res) => {
+    const id = Number(req.params.id);
+    const existing = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as unknown as
+      | OrderRow
+      | undefined;
+    if (!existing || existing.payment_status !== 'open' || existing.status === 'Cancelado') {
+      res.status(400).json({ error: 'La cuenta no está abierta' });
+      return;
+    }
+
+    const { items } = req.body;
+    if (!Array.isArray(items) || items.length === 0) {
+      res.status(400).json({ error: 'Agrega al menos un producto' });
+      return;
+    }
+
+    const productStmt = db.prepare('SELECT id, name, price, cost FROM products WHERE id = ?');
+    const currentItems = JSON.parse(existing.items) as Array<TicketItem & { id?: number; cost?: number }>;
+    const addedItems: Array<TicketItem & { id?: number; cost?: number }> = [];
+
+    for (const rawItem of items) {
+      const qty = Math.max(1, Math.floor(Number(rawItem.qty || 1)));
+      const dbProd = rawItem.id
+        ? (productStmt.get(Number(rawItem.id)) as
+            | { id: number; name: string; price: number; cost: number }
+            | undefined)
+        : undefined;
+      if (!dbProd) {
+        res.status(400).json({ error: `Producto inválido (ID ${rawItem.id})` });
+        return;
+      }
+      addedItems.push({
+        id: dbProd.id,
+        name: dbProd.name,
+        qty,
+        price: dbProd.price,
+        cost: dbProd.cost,
+        subtotal: dbProd.price * qty,
+        modifiers: Array.isArray(rawItem.modifiers) ? rawItem.modifiers : [],
+        notes: String(rawItem.notes || ''),
+      });
+    }
+
+    const mergedItems = [...currentItems, ...addedItems];
+    const nextSubtotal = mergedItems.reduce((s, i) => s + i.subtotal, 0);
+    const nextTotal = Math.max(0, nextSubtotal - existing.discount);
+
+    db.prepare(
+      `UPDATE orders SET items = ?, subtotal = ?, total = ?, status = 'Preparando' WHERE id = ?`
+    ).run(JSON.stringify(mergedItems), nextSubtotal, nextTotal, id);
+
+    logAudit(db, {
+      userId: req.user?.id,
+      userName: req.user?.name,
+      userRole: req.user?.role,
+      action: 'TAB_UPDATED',
+      details: `Ticket #${existing.ticket_number}: +${addedItems.length} ronda(s), nuevo total $${nextTotal.toFixed(2)}`,
+      ip: req.ip,
+    });
+
+    const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as unknown as OrderRow;
+    res.json({ ...updated, items: JSON.parse(updated.items) });
+  });
+
+  router.post('/:id/pay', authOnly, async (req: AuthenticatedRequest, res) => {
+    const id = Number(req.params.id);
+    const existing = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as unknown as
+      | OrderRow
+      | undefined;
+    if (!existing || existing.payment_status !== 'open' || existing.status === 'Cancelado') {
+      res.status(400).json({ error: 'Esta cuenta ya fue cobrada o cancelada' });
+      return;
+    }
+
+    const { paymentMethod = 'Efectivo', cashReceived = 0, discount } = req.body;
+    const finalDiscount =
+      typeof discount === 'number'
+        ? Math.min(existing.subtotal, Math.max(0, discount))
+        : existing.discount;
+    const finalTotal = Math.max(0, existing.subtotal - finalDiscount);
+    const safeCash =
+      paymentMethod === 'Efectivo' ? Math.max(0, Number(cashReceived || finalTotal)) : 0;
+    const safeChange =
+      paymentMethod === 'Efectivo' ? Math.max(0, safeCash - finalTotal) : 0;
+
+    db.exec('BEGIN');
+    try {
+      db.prepare(
+        `UPDATE orders
+         SET discount = ?, total = ?, payment_method = ?, payment_status = 'paid',
+             cash_received = ?, change_given = ?
+         WHERE id = ?`
+      ).run(finalDiscount, finalTotal, paymentMethod, safeCash, safeChange, id);
+
+      const openRegister = db
+        .prepare(`SELECT id FROM cash_register WHERE status = 'open' ORDER BY id DESC LIMIT 1`)
+        .get() as { id: number } | undefined;
+
+      if (openRegister) {
+        const cashDelta = paymentMethod === 'Efectivo' ? finalTotal : 0;
+        const cardDelta = paymentMethod === 'Tarjeta' ? finalTotal : 0;
+        const transferDelta = paymentMethod === 'Transferencia' ? finalTotal : 0;
+
+        db.prepare(
+          `UPDATE cash_register
+           SET sales_total = sales_total + ?,
+               cash_sales = cash_sales + ?,
+               card_sales = card_sales + ?,
+               transfer_sales = transfer_sales + ?
+           WHERE id = ?`
+        ).run(finalTotal, cashDelta, cardDelta, transferDelta, openRegister.id);
+      }
+
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    logAudit(db, {
+      userId: req.user?.id,
+      userName: req.user?.name,
+      userRole: req.user?.role,
+      action: 'TAB_PAID',
+      details: `Ticket #${existing.ticket_number} cobrado $${finalTotal.toFixed(2)} [${paymentMethod}]`,
+      ip: req.ip,
+    });
+
+    const paid = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as unknown as OrderRow;
+    const parsedItems = JSON.parse(paid.items);
+    const settings = getSettingsMap(db);
     const printResult = await printTicket(
       {
-        ticketNumber,
-        orderType,
-        tableNumber,
-        customerName,
-        items: verifiedItems,
-        subtotal: computedSubtotal,
-        discount: safeDiscount,
-        total: computedTotal,
-        paymentMethod,
-        cashReceived: safeCashReceived,
-        changeGiven: safeChangeGiven,
+        ticketNumber: paid.ticket_number,
+        orderType: paid.order_type,
+        tableNumber: paid.table_number,
+        customerName: paid.customer_name,
+        items: parsedItems,
+        subtotal: paid.subtotal,
+        discount: paid.discount,
+        total: paid.total,
+        paymentMethod: paid.payment_method,
+        cashReceived: paid.cash_received,
+        changeGiven: paid.change_given,
         businessName: settings.business_name,
         address: settings.address,
         phone: settings.phone,
@@ -216,11 +429,7 @@ export function orderRoutes(db: DatabaseSync) {
       }
     );
 
-    res.status(201).json({
-      ...createdOrder,
-      items: JSON.parse(createdOrder.items),
-      printResult,
-    });
+    res.json({ ...paid, items: parsedItems, printResult });
   });
 
   router.get('/today', authOnly, (req: AuthenticatedRequest, res) => {
@@ -285,8 +494,8 @@ export function orderRoutes(db: DatabaseSync) {
       return;
     }
 
-    // If cancelling an order that wasn't cancelled, subtract from open register if applicable
-    if (status === 'Cancelado' && existing.status !== 'Cancelado') {
+    // If cancelling a paid order that wasn't cancelled, subtract from open register if applicable
+    if (status === 'Cancelado' && existing.status !== 'Cancelado' && existing.payment_status === 'paid') {
       const openRegister = db
         .prepare(`SELECT id FROM cash_register WHERE status = 'open' ORDER BY id DESC LIMIT 1`)
         .get() as { id: number } | undefined;
@@ -416,14 +625,31 @@ export function orderRoutes(db: DatabaseSync) {
     res.json(printResult);
   });
 
-  router.get('/stats', adminOnly, (_req, res) => {
+  router.get('/stats', adminOnly, (req, res) => {
     const today = getLocalDateStr();
+    const from = typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from)
+      ? req.query.from
+      : today;
+    const to = typeof req.query.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.to)
+      ? req.query.to
+      : today;
+
+    const startDate = from <= to ? from : to;
+    const endDate = from <= to ? to : from;
+    const msPerDay = 24 * 60 * 60 * 1000;
+    const daysCount = Math.max(
+      1,
+      Math.round((new Date(endDate).getTime() - new Date(startDate).getTime()) / msPerDay) + 1
+    );
+
     const rows = db
       .prepare(
         `SELECT * FROM orders
-         WHERE date(created_at, 'localtime') = ? AND status != 'Cancelado'`
+         WHERE date(created_at, 'localtime') BETWEEN ? AND ?
+           AND status != 'Cancelado'
+           AND payment_status = 'paid'`
       )
-      .all(today) as unknown as OrderRow[];
+      .all(startDate, endDate) as unknown as OrderRow[];
 
     const productsList = db
       .prepare('SELECT id, name, cost FROM products')
@@ -435,12 +661,13 @@ export function orderRoutes(db: DatabaseSync) {
       .prepare(
         `SELECT COALESCE(SUM(amount), 0) as total
          FROM cash_movements
-         WHERE type = 'retiro' AND date(created_at, 'localtime') = ?`
+         WHERE type = 'retiro' AND date(created_at, 'localtime') BETWEEN ? AND ?`
       )
-      .get(today) as { total: number };
+      .get(startDate, endDate) as { total: number };
 
     const settings = getSettingsMap(db);
     const fixedDailyExpenses = Number(settings.daily_fixed_expenses || 0);
+    const fixedPeriodExpenses = fixedDailyExpenses * daysCount;
     const cashWithdrawals = Number(withdrawalsRow?.total || 0);
 
     let grossSales = 0;
@@ -502,13 +729,16 @@ export function orderRoutes(db: DatabaseSync) {
 
     const grossProfit = totalSales - totalCost;
     const grossMarginPct = totalSales > 0 ? (grossProfit / totalSales) * 100 : 0;
-    const totalExpenses = cashWithdrawals + fixedDailyExpenses;
+    const totalExpenses = cashWithdrawals + fixedPeriodExpenses;
     const netProfit = grossProfit - totalExpenses;
     const netMarginPct = totalSales > 0 ? (netProfit / totalSales) * 100 : 0;
     const avgTicket = totalOrders > 0 ? totalSales / totalOrders : 0;
 
     res.json({
-      date: today,
+      date: startDate === endDate ? startDate : `${startDate} al ${endDate}`,
+      from: startDate,
+      to: endDate,
+      daysCount,
       grossSales,
       totalDiscounts,
       totalSales,
@@ -517,6 +747,7 @@ export function orderRoutes(db: DatabaseSync) {
       grossMarginPct,
       cashWithdrawals,
       fixedDailyExpenses,
+      fixedPeriodExpenses,
       totalExpenses,
       netProfit,
       netMarginPct,

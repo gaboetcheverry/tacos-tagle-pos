@@ -74,6 +74,17 @@ export const api = {
   // Orders
   createOrder: (payload: Record<string, unknown>) =>
     request<Order>('/orders', { method: 'POST', body: JSON.stringify(payload) }),
+  getOpenOrders: () => request<Order[]>('/orders/open'),
+  addItemsToOrder: (id: number, items: Record<string, unknown>[]) =>
+    request<Order>(`/orders/${id}/add-items`, {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    }),
+  payOpenOrder: (id: number, payload: Record<string, unknown>) =>
+    request<Order>(`/orders/${id}/pay`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   getTodayOrders: () => request<Order[]>('/orders/today'),
   getKitchenOrders: () => request<Order[]>('/orders/kitchen'),
   updateOrderStatus: (id: number, status: OrderStatus) =>
@@ -83,7 +94,13 @@ export const api = {
     }),
   reprintOrder: (id: number) =>
     request<{ printed: boolean; message: string }>(`/orders/${id}/reprint`, { method: 'POST' }),
-  getStats: () => request<DailyStats>('/orders/stats'),
+  getStats: (from?: string, to?: string) => {
+    const params = new URLSearchParams();
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    const qs = params.toString();
+    return request<DailyStats>(`/orders/stats${qs ? `?${qs}` : ''}`);
+  },
 
   // Cash register
   getCurrentRegister: () => request<RegisterState>('/cash-register/current'),

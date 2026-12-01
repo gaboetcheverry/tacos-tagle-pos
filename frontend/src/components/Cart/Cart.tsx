@@ -11,6 +11,7 @@ import {
   Trash2,
   Utensils,
   Bike,
+  FolderPlus,
   Tag,
   X,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import { ItemModifierModal } from './ItemModifierModal';
 
 interface CartProps {
   onOrderCreated: (order: Order, mode?: PrintDocMode) => void;
+  onTabUpdated?: () => void;
   onCloseMobile?: () => void;
 }
 
@@ -36,9 +38,10 @@ const PAYMENT_METHODS: Array<{ value: PaymentMethod; icon: typeof Banknote }> = 
   { value: 'Transferencia', icon: Smartphone },
 ];
 
-export function Cart({ onOrderCreated, onCloseMobile }: CartProps) {
+export function Cart({ onOrderCreated, onTabUpdated, onCloseMobile }: CartProps) {
   const {
     items,
+    activeOpenOrder,
     orderType,
     tableNumber,
     customerName,
@@ -54,7 +57,6 @@ export function Cart({ onOrderCreated, onCloseMobile }: CartProps) {
     setDiscount,
     clear,
     subtotal,
-    total,
   } = useCartStore();
 
   const [paying, setPaying] = useState(false);
@@ -64,13 +66,56 @@ export function Cart({ onOrderCreated, onCloseMobile }: CartProps) {
   const [showDiscount, setShowDiscount] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const sub = subtotal();
-  const grandTotal = total();
+  const sub = (activeOpenOrder?.subtotal || 0) + subtotal();
+  const grandTotal = Math.max(0, sub - discount);
   const receivedNum = Number(received || 0);
   const change = paymentMethod === 'Efectivo' ? receivedNum - grandTotal : 0;
 
-  const handlePay = async () => {
+  const mapItemsPayload = () =>
+    items.map((i) => ({
+      id: i.id,
+      name: i.name,
+      qty: i.qty,
+      price: i.price,
+      subtotal: i.qty * i.price,
+      modifiers: i.modifiers,
+      notes: i.notes,
+    }));
+
+  const handleOpenOrAddTab = async () => {
     if (items.length === 0) return;
+    setErrorMsg('');
+    setPaying(true);
+    try {
+      if (activeOpenOrder) {
+        const updated = await api.addItemsToOrder(activeOpenOrder.id, mapItemsPayload());
+        clear();
+        onTabUpdated?.();
+        onOrderCreated(updated, 'comanda');
+      } else {
+        const created = await api.createOrder({
+          items: mapItemsPayload(),
+          orderType,
+          tableNumber,
+          customerName,
+          customerPhone,
+          discount,
+          paymentStatus: 'open',
+        });
+        clear();
+        setShowDiscount(false);
+        onTabUpdated?.();
+        onOrderCreated(created, 'comanda');
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Error al guardar cuenta');
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  const handlePay = async () => {
+    if (!activeOpenOrder && items.length === 0) return;
     if (paymentMethod === 'Efectivo' && received !== '' && receivedNum < grandTotal) {
       setErrorMsg('El monto recibido es menor al total.');
       return;
@@ -84,32 +129,38 @@ export function Cart({ onOrderCreated, onCloseMobile }: CartProps) {
       const changeGiven =
         paymentMethod === 'Efectivo' ? Math.max(0, cashReceived - grandTotal) : 0;
 
-      const created = await api.createOrder({
-        items: items.map((i) => ({
-          id: i.id,
-          name: i.name,
-          qty: i.qty,
-          price: i.price,
-          subtotal: i.qty * i.price,
-          modifiers: i.modifiers,
-          notes: i.notes,
-        })),
-        orderType,
-        tableNumber,
-        customerName,
-        customerPhone,
-        subtotal: sub,
-        discount,
-        total: grandTotal,
-        paymentMethod,
-        cashReceived,
-        changeGiven,
-      });
+      let finishedOrder: Order;
+      if (activeOpenOrder) {
+        if (items.length > 0) {
+          await api.addItemsToOrder(activeOpenOrder.id, mapItemsPayload());
+        }
+        finishedOrder = await api.payOpenOrder(activeOpenOrder.id, {
+          paymentMethod,
+          cashReceived,
+          discount,
+        });
+      } else {
+        finishedOrder = await api.createOrder({
+          items: mapItemsPayload(),
+          orderType,
+          tableNumber,
+          customerName,
+          customerPhone,
+          subtotal: sub,
+          discount,
+          total: grandTotal,
+          paymentMethod,
+          paymentStatus: 'paid',
+          cashReceived,
+          changeGiven,
+        });
+      }
 
       clear();
       setReceived('');
       setShowDiscount(false);
-      onOrderCreated(created);
+      onTabUpdated?.();
+      onOrderCreated(finishedOrder, 'ticket');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Error al procesar la orden');
     } finally {
@@ -118,23 +169,19 @@ export function Cart({ onOrderCreated, onCloseMobile }: CartProps) {
   };
 
   const handlePreBill = () => {
-    if (items.length === 0) return;
+    const mergedItems = [
+      ...(activeOpenOrder?.items || []),
+      ...mapItemsPayload(),
+    ];
+    if (mergedItems.length === 0) return;
     const preBillOrder: Order = {
-      id: 0,
-      ticket_number: 0,
+      id: activeOpenOrder?.id || 0,
+      ticket_number: activeOpenOrder?.ticket_number || 0,
       order_type: orderType,
       table_number: tableNumber,
       customer_name: customerName,
       customer_phone: customerPhone,
-      items: items.map((i) => ({
-        id: i.id,
-        name: i.name,
-        qty: i.qty,
-        price: i.price,
-        subtotal: i.qty * i.price,
-        modifiers: i.modifiers,
-        notes: i.notes,
-      })),
+      items: mergedItems,
       subtotal: sub,
       discount,
       total: grandTotal,
@@ -144,7 +191,7 @@ export function Cart({ onOrderCreated, onCloseMobile }: CartProps) {
       status: 'Preparando',
       cashier_name: 'Caja Principal',
       notes: '',
-      created_at: '',
+      created_at: activeOpenOrder?.created_at || '',
     };
     onOrderCreated(preBillOrder, 'cuenta');
   };
@@ -237,7 +284,29 @@ export function Cart({ onOrderCreated, onCloseMobile }: CartProps) {
 
       {/* Items List */}
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-        {items.length === 0 ? (
+        {activeOpenOrder && (
+          <div className="bg-amber-950/40 border border-amber-700/50 rounded-xl p-3 space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-bold text-amber-300">
+              <span>
+                Cuenta Abierta #{String(activeOpenOrder.ticket_number).padStart(3, '0')}
+                {activeOpenOrder.table_number ? ` · Mesa ${activeOpenOrder.table_number}` : ''}
+              </span>
+              <span className="font-mono-num">${activeOpenOrder.subtotal.toFixed(2)}</span>
+            </div>
+            <div className="text-[11px] text-zinc-300 space-y-0.5 max-h-28 overflow-y-auto">
+              {activeOpenOrder.items.map((it, idx) => (
+                <div key={idx} className="flex justify-between">
+                  <span>
+                    {it.qty}x {it.name}
+                  </span>
+                  <span className="font-mono-num text-zinc-400">${Number(it.subtotal).toFixed(2)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {items.length === 0 && !activeOpenOrder ? (
           <div className="h-full flex flex-col items-center justify-center text-zinc-500 py-10">
             <ShoppingBag className="w-10 h-10 mb-2 opacity-30" />
             <p className="text-sm font-medium">Carrito vacío</p>
@@ -366,7 +435,7 @@ export function Cart({ onOrderCreated, onCloseMobile }: CartProps) {
           </span>
         </div>
 
-        {items.length > 0 && (
+        {(items.length > 0 || activeOpenOrder) && (
           <>
             {/* Payment Method */}
             <div className="grid grid-cols-3 gap-1.5">
@@ -448,11 +517,23 @@ export function Cart({ onOrderCreated, onCloseMobile }: CartProps) {
                 type="button"
                 onClick={handlePreBill}
                 title="Imprimir recibo de cuenta (pre-cuenta)"
-                className="px-3.5 py-3.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-bold rounded-xl transition text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+                className="px-3 py-3.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-bold rounded-xl transition text-xs flex items-center gap-1 cursor-pointer shrink-0"
               >
                 <FileText className="w-4 h-4 text-sky-400" />
                 Cuenta
               </button>
+              {items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleOpenOrAddTab}
+                  disabled={paying}
+                  title={activeOpenOrder ? 'Enviar nueva ronda a cuenta abierta' : 'Guardar como cuenta abierta sin cobrar'}
+                  className="px-3 py-3.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 font-extrabold rounded-xl transition text-xs flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <FolderPlus className="w-4 h-4" />
+                  {activeOpenOrder ? '+ Ronda' : 'Abrir'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handlePay}

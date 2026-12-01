@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
-import { Flame, Plus, Search, ShoppingBag, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Flame, FolderOpen, Plus, Search, ShoppingBag, Sparkles } from 'lucide-react';
+import { api } from '../../api/client';
 import { useCartStore } from '../../store/useCartStore';
 import { Cart } from '../Cart/Cart';
+import { OpenTabsModal } from './OpenTabsModal';
 import type { Order, PrintDocMode, Product, SettingsMap } from '../../types/pos';
 
 interface POSScreenProps {
@@ -15,10 +17,21 @@ export function POSScreen({ products, settings, onOrderCreated }: POSScreenProps
   const [search, setSearch] = useState<string>('');
   const [flashId, setFlashId] = useState<number | null>(null);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [openTabs, setOpenTabs] = useState<Order[]>([]);
+  const [showOpenTabs, setShowOpenTabs] = useState(false);
   const addItem = useCartStore((s) => s.addItem);
+  const setActiveOpenOrder = useCartStore((s) => s.setActiveOpenOrder);
   const cartItems = useCartStore((s) => s.items);
   const cartTotal = useCartStore((s) => s.total());
   const cartCount = cartItems.reduce((acc, i) => acc + i.qty, 0);
+
+  const loadOpenTabs = () => {
+    api.getOpenOrders().then(setOpenTabs).catch(() => {});
+  };
+
+  useEffect(() => {
+    loadOpenTabs();
+  }, []);
 
   const categories = useMemo(() => {
     const cats = Array.from(new Set(products.map((p) => p.category)));
@@ -60,9 +73,23 @@ export function POSScreen({ products, settings, onOrderCreated }: POSScreenProps
             />
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-zinc-400">
-            <Flame className="w-4 h-4 text-amber-400" />
-            <span>{settings.tagline || 'Encendiendo el Antojo'}</span>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs text-zinc-400">
+              <Flame className="w-4 h-4 text-amber-400" />
+              <span className="hidden sm:inline">{settings.tagline || 'Encendiendo el Antojo'}</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                loadOpenTabs();
+                setShowOpenTabs(true);
+              }}
+              className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-2 cursor-pointer transition"
+            >
+              <FolderOpen className="w-4 h-4" />
+              Cuentas Abiertas ({openTabs.length})
+            </button>
           </div>
         </div>
 
@@ -196,12 +223,29 @@ export function POSScreen({ products, settings, onOrderCreated }: POSScreenProps
       >
         <Cart
           onCloseMobile={() => setMobileCartOpen(false)}
+          onTabUpdated={loadOpenTabs}
           onOrderCreated={(order, mode) => {
             setMobileCartOpen(false);
+            loadOpenTabs();
             onOrderCreated(order, mode);
           }}
         />
       </div>
+
+      {showOpenTabs && (
+        <OpenTabsModal
+          orders={openTabs}
+          onClose={() => setShowOpenTabs(false)}
+          onSelectOrder={(order) => {
+            setActiveOpenOrder(order);
+            setMobileCartOpen(true);
+          }}
+          onPrintDocument={(order, mode) => {
+            setShowOpenTabs(false);
+            onOrderCreated(order, mode);
+          }}
+        />
+      )}
     </div>
   );
 }

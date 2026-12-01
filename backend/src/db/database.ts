@@ -29,6 +29,10 @@ function migrateSchema(db: DatabaseSync) {
   if (!cols.some((c) => c.name === 'cost')) {
     db.exec('ALTER TABLE products ADD COLUMN cost REAL NOT NULL DEFAULT 0;');
   }
+  const orderCols = db.prepare('PRAGMA table_info(orders)').all() as Array<{ name: string }>;
+  if (!orderCols.some((c) => c.name === 'payment_status')) {
+    db.exec(`ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'paid';`);
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS audit_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

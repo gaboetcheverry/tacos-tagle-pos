@@ -50,6 +50,7 @@ export interface Order {
   discount: number;
   total: number;
   payment_method: PaymentMethod;
+  payment_status?: 'open' | 'paid';
   cash_received: number;
   change_given: number;
   status: OrderStatus;
@@ -98,6 +99,9 @@ export interface RegisterState {
 
 export interface DailyStats {
   date: string;
+  from: string;
+  to: string;
+  daysCount: number;
   grossSales: number;
   totalDiscounts: number;
   totalSales: number;
@@ -106,6 +110,7 @@ export interface DailyStats {
   grossMarginPct: number;
   cashWithdrawals: number;
   fixedDailyExpenses: number;
+  fixedPeriodExpenses: number;
   totalExpenses: number;
   netProfit: number;
   netMarginPct: number;
