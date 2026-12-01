@@ -89,15 +89,22 @@ export function ReportsView() {
       ['Utilidad Neta', stats.netProfit.toFixed(2)],
       ['Margen Neto (%)', `${stats.netMarginPct.toFixed(1)}%`],
       [],
-      ['Producto', 'Unidades', 'Venta Total', 'Costo Total', 'Utilidad Bruta', 'Margen %'],
-      ...stats.topProducts.map((p) => [
-        `"${p.name.replace(/"/g, '""')}"`,
-        String(p.qty),
-        p.revenue.toFixed(2),
-        p.cost.toFixed(2),
-        p.profit.toFixed(2),
-        `${p.marginPct.toFixed(1)}%`,
-      ]),
+      ['Producto', 'Unidades', 'Venta Total', 'Costo Total', 'Utilidad Bruta', 'Margen Bruto %', 'Utilidad Neta', 'Margen Neto %'],
+      ...stats.topProducts.map((p) => {
+        const share = stats.totalSales > 0 ? p.revenue / stats.totalSales : 0;
+        const net = p.profit - share * stats.totalExpenses;
+        const netPct = p.revenue > 0 ? (net / p.revenue) * 100 : 0;
+        return [
+          `"${p.name.replace(/"/g, '""')}"`,
+          String(p.qty),
+          p.revenue.toFixed(2),
+          p.cost.toFixed(2),
+          p.profit.toFixed(2),
+          `${p.marginPct.toFixed(1)}%`,
+          net.toFixed(2),
+          `${netPct.toFixed(1)}%`,
+        ];
+      }),
     ];
 
     const csv = '\uFEFF' + lines.map((row) => row.join(',')).join('\n');
@@ -322,28 +329,45 @@ export function ReportsView() {
                   <th className="px-4 py-2.5">Venta Total</th>
                   <th className="px-4 py-2.5">Costo Total</th>
                   <th className="px-4 py-2.5">Utilidad Bruta</th>
-                  <th className="px-4 py-2.5">Margen %</th>
+                  <th className="px-4 py-2.5">Margen Bruto</th>
+                  <th className="px-4 py-2.5">Utilidad Neta</th>
+                  <th className="px-4 py-2.5">Margen Neto</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/70">
-                {stats.topProducts.map((p) => (
-                  <tr key={p.name} className="hover:bg-zinc-800/30">
-                    <td className="px-4 py-2.5 font-semibold text-zinc-100">{p.name}</td>
-                    <td className="px-4 py-2.5 font-mono-num text-zinc-300">{p.qty}</td>
-                    <td className="px-4 py-2.5 font-mono-num text-amber-400 font-bold">
-                      ${p.revenue.toFixed(2)}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono-num text-zinc-400">
-                      ${p.cost.toFixed(2)}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono-num text-emerald-400 font-bold">
-                      ${p.profit.toFixed(2)}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono-num font-bold text-zinc-200">
-                      {p.marginPct.toFixed(1)}%
-                    </td>
-                  </tr>
-                ))}
+                {stats.topProducts.map((p) => {
+                  const share = stats.totalSales > 0 ? p.revenue / stats.totalSales : 0;
+                  const net = p.profit - share * stats.totalExpenses;
+                  const netPct = p.revenue > 0 ? (net / p.revenue) * 100 : 0;
+                  return (
+                    <tr key={p.name} className="hover:bg-zinc-800/30">
+                      <td className="px-4 py-2.5 font-semibold text-zinc-100">{p.name}</td>
+                      <td className="px-4 py-2.5 font-mono-num text-zinc-300">{p.qty}</td>
+                      <td className="px-4 py-2.5 font-mono-num text-amber-400 font-bold">
+                        ${p.revenue.toFixed(2)}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono-num text-zinc-400">
+                        ${p.cost.toFixed(2)}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono-num text-emerald-400 font-bold">
+                        ${p.profit.toFixed(2)}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono-num font-bold text-zinc-200">
+                        {p.marginPct.toFixed(1)}%
+                      </td>
+                      <td
+                        className={`px-4 py-2.5 font-mono-num font-bold ${
+                          net >= 0 ? 'text-sky-400' : 'text-red-400'
+                        }`}
+                      >
+                        ${net.toFixed(2)}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono-num font-bold text-sky-300">
+                        {netPct.toFixed(1)}%
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

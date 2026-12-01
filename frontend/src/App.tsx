@@ -243,6 +243,7 @@ export function App() {
         {tab === 'menu' && (
           <MenuManager
             products={products}
+            settings={settings}
             onRefresh={() => api.getProducts().then(setProducts)}
           />
         )}
