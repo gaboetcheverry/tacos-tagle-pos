@@ -25,14 +25,20 @@ import { PinModal } from './components/Auth/PinModal';
 
 type Tab = 'pos' | 'kds' | 'orders' | 'cash' | 'menu' | 'reports' | 'settings';
 
-const NAV_ITEMS: Array<{ id: Tab; label: string; icon: typeof ShoppingCart; adminOnly?: boolean }> = [
-  { id: 'pos', label: 'Punto de Venta', icon: ShoppingCart },
-  { id: 'kds', label: 'Cocina (KDS)', icon: ChefHat },
-  { id: 'orders', label: 'Pedidos', icon: Receipt },
-  { id: 'cash', label: 'Corte de Caja', icon: Wallet, adminOnly: true },
-  { id: 'menu', label: 'Menú', icon: Utensils, adminOnly: true },
-  { id: 'reports', label: 'Reportes', icon: BarChart3, adminOnly: true },
-  { id: 'settings', label: 'Configuración', icon: SettingsIcon, adminOnly: true },
+const NAV_ITEMS: Array<{
+  id: Tab;
+  label: string;
+  shortLabel: string;
+  icon: typeof ShoppingCart;
+  adminOnly?: boolean;
+}> = [
+  { id: 'pos', label: 'Punto de Venta', shortLabel: 'POS', icon: ShoppingCart },
+  { id: 'kds', label: 'Cocina (KDS)', shortLabel: 'Cocina', icon: ChefHat },
+  { id: 'orders', label: 'Pedidos', shortLabel: 'Pedidos', icon: Receipt },
+  { id: 'cash', label: 'Corte de Caja', shortLabel: 'Caja', icon: Wallet, adminOnly: true },
+  { id: 'menu', label: 'Menú', shortLabel: 'Menú', icon: Utensils, adminOnly: true },
+  { id: 'reports', label: 'Reportes', shortLabel: 'Reportes', icon: BarChart3, adminOnly: true },
+  { id: 'settings', label: 'Configuración', shortLabel: 'Ajustes', icon: SettingsIcon, adminOnly: true },
 ];
 
 export function App() {
@@ -120,19 +126,19 @@ export function App() {
   return (
     <div className="h-screen flex flex-col bg-[#0d0d0f] text-zinc-100 overflow-hidden">
       {/* Top Navbar */}
-      <header className="h-16 px-4 bg-zinc-950 border-b border-zinc-800/90 flex items-center justify-between gap-4 shrink-0">
+      <header className="h-16 px-2.5 sm:px-4 bg-zinc-950 border-b border-zinc-800/90 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
         {/* Brand */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           <img
             src="/images/logo.jpg"
             alt="Tacos Tagle"
-            className="w-10 h-10 rounded-xl object-cover border border-red-600/50 shadow-md"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover border border-red-600/50 shadow-md"
           />
-          <div className="hidden sm:block">
-            <h1 className="font-black text-base tracking-tight text-white leading-none">
+          <div className="hidden lg:block">
+            <h1 className="font-black text-sm xl:text-base tracking-tight text-white leading-none whitespace-nowrap">
               {settings.business_name || 'Tacos Tagle Al Carbón'}
             </h1>
-            <p className="text-[11px] text-zinc-400 flex items-center gap-1.5 mt-0.5">
+            <p className="text-[11px] text-zinc-400 flex items-center gap-1.5 mt-0.5 whitespace-nowrap">
               <span>{settings.address || 'Corregidora, Querétaro'}</span>
               <span>·</span>
               <span className="inline-flex items-center gap-1 text-amber-400 font-medium">
@@ -144,29 +150,35 @@ export function App() {
         </div>
 
         {/* Navigation Tabs */}
-        <nav className="flex items-center gap-1 overflow-x-auto py-1">
+        <nav
+          aria-label="Navegación principal"
+          className="flex items-center justify-center gap-1 min-w-0 flex-1 overflow-x-auto py-1"
+        >
           {NAV_ITEMS.map((item) => {
-            const { id, label, icon: Icon } = item;
+            const { id, label, shortLabel, icon: Icon } = item;
             const active = tab === id;
             return (
               <button
                 key={id}
                 onClick={() => handleTabClick(item)}
-                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                aria-label={label}
+                aria-current={active ? 'page' : undefined}
+                title={label}
+                className={`px-2 sm:px-2.5 xl:px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
                   active
                     ? 'bg-red-600 text-white shadow-lg shadow-red-600/25'
                     : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
                 }`}
               >
-                <Icon className="w-4 h-4" />
-                <span className="hidden md:inline">{label}</span>
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="hidden md:inline">{shortLabel}</span>
               </button>
             );
           })}
         </nav>
 
         {/* Right Status */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             onClick={() =>
               setPinRequest({
@@ -212,13 +224,18 @@ export function App() {
 
           <button
             onClick={() => handleTabClick(NAV_ITEMS[3])}
-            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer transition ${
+            aria-label={registerOpen ? 'Caja abierta' : 'Caja cerrada'}
+            title={registerOpen ? 'Caja abierta' : 'Caja cerrada'}
+            className={`px-2 sm:px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap cursor-pointer transition ${
               registerOpen
                 ? 'bg-emerald-950/70 text-emerald-300 border-emerald-800/60'
                 : 'bg-amber-950/70 text-amber-300 border-amber-800/60'
             }`}
           >
-            {registerOpen ? '● Caja Abierta' : '○ Caja Cerrada'}
+            <span className="hidden sm:inline">
+              {registerOpen ? '● Caja Abierta' : '○ Caja Cerrada'}
+            </span>
+            <span className="sm:hidden">{registerOpen ? '●' : '○'}</span>
           </button>
           <span className="hidden lg:inline font-mono-num text-xs font-bold text-zinc-400">
             {clock}
@@ -266,6 +283,7 @@ export function App() {
         <PinModal
           title="Tacos Tagle Al Carbón — Iniciar Sesión"
           subtitle="Ingresa tu PIN de Cajero o Administrador para operar"
+          showDemoPins={settings.show_demo_pins === 'true'}
           onSuccess={(user) => {
             setCurrentUser(user);
             refreshRegisterStatus();
@@ -278,6 +296,7 @@ export function App() {
           title={pinRequest.title}
           subtitle={pinRequest.subtitle}
           requiredRole={pinRequest.requiredRole}
+          showDemoPins={settings.show_demo_pins === 'true'}
           onSuccess={pinRequest.onSuccess}
           onCancel={() => setPinRequest(null)}
         />

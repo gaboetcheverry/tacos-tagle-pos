@@ -7,6 +7,7 @@ interface PinModalProps {
   title?: string;
   subtitle?: string;
   requiredRole?: 'admin' | 'cashier';
+  showDemoPins?: boolean;
   onSuccess: (user: PosUser) => void;
   onCancel?: () => void;
 }
@@ -15,6 +16,7 @@ export function PinModal({
   title = 'Autorización por PIN',
   subtitle = 'Ingresa tu PIN de acceso para continuar',
   requiredRole,
+  showDemoPins = false,
   onSuccess,
   onCancel,
 }: PinModalProps) {
@@ -60,6 +62,8 @@ export function PinModal({
             <button
               type="button"
               onClick={onCancel}
+              aria-label="Cerrar"
+              title="Cerrar"
               className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -117,6 +121,8 @@ export function PinModal({
             <button
               type="button"
               onClick={() => setPin((p) => p.slice(0, -1))}
+              aria-label="Borrar último dígito"
+              title="Borrar"
               className="py-3 rounded-xl bg-zinc-950 border border-zinc-800 hover:bg-zinc-800 text-zinc-300 flex items-center justify-center cursor-pointer"
             >
               <Delete className="w-4 h-4" />
@@ -131,10 +137,12 @@ export function PinModal({
             {loading ? 'Verificando...' : 'Confirmar PIN'}
           </button>
 
-          <p className="text-[10px] text-center text-zinc-500">
-            Por defecto: Admin <span className="font-mono-num">1234</span> · Cajero{' '}
-            <span className="font-mono-num">0000</span>
-          </p>
+          {showDemoPins && (
+            <p className="text-[10px] text-center text-zinc-500">
+              Demo — Admin <span className="font-mono-num">1234</span> · Cajero{' '}
+              <span className="font-mono-num">0000</span>
+            </p>
+          )}
         </form>
       </div>
     </div>

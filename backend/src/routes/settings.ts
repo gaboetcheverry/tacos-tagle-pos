@@ -13,6 +13,7 @@ export function settingsRoutes(db: DatabaseSync) {
   router.get('/', (_req, res) => {
     const map = getSettingsMap(db);
     delete map.auth_secret;
+    map.show_demo_pins = process.env.SHOW_DEMO_PINS === 'true' ? 'true' : 'false';
     res.json(map);
   });
 

@@ -81,6 +81,22 @@ function seedProducts(db: DatabaseSync) {
         upd.run(cost, name);
       }
     }
+    // Backfill default product thumbnails when missing
+    const defaultImages: Record<string, string> = {
+      'Quesadilla Sencilla': '/images/quesadilla.jpg',
+      'Cebollitas Asadas': '/images/cebollitas.jpg',
+      'Guacamole con Totopos': '/images/guacamole.jpg',
+      'Agua de Horchata (500ml)': '/images/horchata.jpg',
+      'Agua de Jamaica (500ml)': '/images/jamaica.jpg',
+      'Refresco de Vidrio': '/images/refresco.jpg',
+      'Cerveza Nacional': '/images/cerveza.jpg',
+    };
+    const updImg = db.prepare(
+      "UPDATE products SET image_url = ? WHERE name = ? AND (image_url IS NULL OR image_url = '')"
+    );
+    for (const [name, img] of Object.entries(defaultImages)) {
+      updImg.run(img, name);
+    }
     return;
   }
 
@@ -103,17 +119,17 @@ function seedProducts(db: DatabaseSync) {
     ['Orden 5 Tacos Pastor', 100, 41, 'Especialidades', 'Promoción de 5 tacos de pastor con cebollitas asadas', '/images/pastor.jpg', 13],
     ['Parrillada Tagle (2 pers)', 260, 115, 'Especialidades', 'Arrachera, bistec, chorizo español, nopales, cebollitas y guacamole', '/images/bistec.jpg', 14],
 
-    ['Quesadilla Sencilla', 30, 10, 'Antojitos', 'Tortilla hecha a mano con queso Oaxaca fundido', '', 20],
+    ['Quesadilla Sencilla', 30, 10, 'Antojitos', 'Tortilla hecha a mano con queso Oaxaca fundido', '/images/quesadilla.jpg', 20],
     ['Quesadilla con Carne', 48, 19, 'Antojitos', 'Queso Oaxaca fundido con pastor, bistec o chorizo', '/images/pastor.jpg', 21],
     ['Mulita de Arrachera', 55, 23, 'Antojitos', 'Doble tortilla con queso fundido y arrachera al carbón', '/images/arrachera.jpg', 22],
-    ['Cebollitas Asadas', 28, 9, 'Extras', 'Orden de cebollitas cambray asadas al carbón con limón', '', 30],
-    ['Guacamole con Totopos', 45, 16, 'Extras', 'Guacamole fresco preparado al momento', '', 31],
+    ['Cebollitas Asadas', 28, 9, 'Extras', 'Orden de cebollitas cambray asadas al carbón con limón', '/images/cebollitas.jpg', 30],
+    ['Guacamole con Totopos', 45, 16, 'Extras', 'Guacamole fresco preparado al momento', '/images/guacamole.jpg', 31],
     ['Frijoles Charros', 35, 12, 'Extras', 'Con chorizo español, tocino y cilantro', '/images/chorizo.jpg', 32],
 
-    ['Agua de Horchata (500ml)', 25, 6, 'Bebidas', 'Agua fresca artesanal de horchata con canela', '', 40],
-    ['Agua de Jamaica (500ml)', 25, 5.5, 'Bebidas', 'Agua fresca natural de flor de jamaica', '', 41],
-    ['Refresco de Vidrio', 28, 13, 'Bebidas', 'Coca-Cola, Sprite, Fanta o Mundet bien frío', '', 42],
-    ['Cerveza Nacional', 42, 20, 'Bebidas', 'Corona, Victoria o Modelo 355ml', '', 43],
+    ['Agua de Horchata (500ml)', 25, 6, 'Bebidas', 'Agua fresca artesanal de horchata con canela', '/images/horchata.jpg', 40],
+    ['Agua de Jamaica (500ml)', 25, 5.5, 'Bebidas', 'Agua fresca natural de flor de jamaica', '/images/jamaica.jpg', 41],
+    ['Refresco de Vidrio', 28, 13, 'Bebidas', 'Coca-Cola, Sprite, Fanta o Mundet bien frío', '/images/refresco.jpg', 42],
+    ['Cerveza Nacional', 42, 20, 'Bebidas', 'Corona, Victoria o Modelo 355ml', '/images/cerveza.jpg', 43],
   ];
 
   db.exec('BEGIN');
