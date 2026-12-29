@@ -25,10 +25,12 @@ app.use((_req, res, next) => {
 const db = initDatabase();
 startDailyBackupSchedule(db);
 
+const BUSINESS_NAME = process.env.BUSINESS_NAME || 'Tacos Tagle Al Carbón';
+
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
-    service: 'Tacos Tagle Al Carbón POS',
+    service: `${BUSINESS_NAME} POS`,
     mode: process.env.NODE_ENV || 'production',
     timestamp: new Date().toISOString(),
   });
@@ -59,5 +61,5 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
 });
 
 app.listen(PORT, () => {
-  console.log(`🔥 POS Tacos Tagle Al Carbón corriendo en http://localhost:${PORT}`);
+  console.log(`🔥 POS ${BUSINESS_NAME} corriendo en http://localhost:${PORT}`);
 });

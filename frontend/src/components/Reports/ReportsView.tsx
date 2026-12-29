@@ -76,7 +76,7 @@ export function ReportsView() {
   const handleExportCsv = () => {
     if (!stats) return;
     const lines = [
-      ['Reporte Tacos Tagle Al Carbon', stats.date],
+      ['Reporte de Ventas POS', stats.date],
       [],
       ['Resumen Financiero', 'Monto'],
       ['Ventas Netas', stats.totalSales.toFixed(2)],

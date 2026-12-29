@@ -76,7 +76,7 @@ export function POSScreen({ products, settings, onOrderCreated }: POSScreenProps
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs text-zinc-400">
               <Flame className="w-4 h-4 text-amber-400" />
-              <span className="hidden sm:inline">{settings.tagline || 'Encendiendo el Antojo'}</span>
+              <span className="hidden sm:inline">{settings.tagline || 'Punto de Venta'}</span>
             </div>
 
             <button

@@ -79,6 +79,12 @@ export function App() {
   };
 
   useEffect(() => {
+    if (settings.business_name) {
+      document.title = `${settings.business_name} — Punto de Venta`;
+    }
+  }, [settings.business_name]);
+
+  useEffect(() => {
     loadInitial();
     const timer = setInterval(() => {
       setClock(
@@ -131,21 +137,25 @@ export function App() {
         <div className="flex items-center gap-2.5 shrink-0">
           <img
             src="/images/logo.jpg"
-            alt="Tacos Tagle"
+            alt={settings.business_name || 'Logo POS'}
             className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover border border-red-600/50 shadow-md"
           />
           <div className="hidden lg:block">
             <h1 className="font-black text-sm xl:text-base tracking-tight text-white leading-none whitespace-nowrap">
-              {settings.business_name || 'Tacos Tagle Al Carbón'}
+              {settings.business_name || 'Sistema POS'}
             </h1>
-            <p className="text-[11px] text-zinc-400 flex items-center gap-1.5 mt-0.5 whitespace-nowrap">
-              <span>{settings.address || 'Corregidora, Querétaro'}</span>
-              <span>·</span>
-              <span className="inline-flex items-center gap-1 text-amber-400 font-medium">
-                <Phone className="w-3 h-3" />
-                {settings.phone || '5623831166'}
-              </span>
-            </p>
+            {(settings.address || settings.phone) && (
+              <p className="text-[11px] text-zinc-400 flex items-center gap-1.5 mt-0.5 whitespace-nowrap">
+                {settings.address && <span>{settings.address}</span>}
+                {settings.address && settings.phone && <span>·</span>}
+                {settings.phone && (
+                  <span className="inline-flex items-center gap-1 text-amber-400 font-medium">
+                    <Phone className="w-3 h-3" />
+                    {settings.phone}
+                  </span>
+                )}
+              </p>
+            )}
           </div>
         </div>
 
@@ -281,7 +291,7 @@ export function App() {
 
       {!currentUser && (
         <PinModal
-          title="Tacos Tagle Al Carbón — Iniciar Sesión"
+          title={`${settings.business_name || 'Sistema POS'} — Iniciar Sesión`}
           subtitle="Ingresa tu PIN de Cajero o Administrador para operar"
           showDemoPins={settings.show_demo_pins === 'true'}
           onSuccess={(user) => {

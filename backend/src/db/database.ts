@@ -146,15 +146,18 @@ function seedProducts(db: DatabaseSync) {
 
 function seedSettings(db: DatabaseSync) {
   const defaults: Array<[string, string]> = [
-    ['business_name', 'Tacos Tagle Al Carbón'],
-    ['tagline', 'Encendiendo el Antojo'],
-    ['address', 'Corregidora, Querétaro'],
-    ['phone', '5623831166'],
-    ['printer_enabled', 'false'],
-    ['printer_ip', '192.168.1.100'],
-    ['printer_port', '9100'],
-    ['ticket_footer', '¡Tu antojo merece estar aquí! Gracias por su preferencia.'],
-    ['daily_fixed_expenses', '0'],
+    ['business_name', process.env.BUSINESS_NAME || 'Tacos Tagle Al Carbón'],
+    ['tagline', process.env.BUSINESS_TAGLINE || 'Encendiendo el Antojo'],
+    ['address', process.env.BUSINESS_ADDRESS || 'Corregidora, Querétaro'],
+    ['phone', process.env.BUSINESS_PHONE || '5623831166'],
+    ['printer_enabled', process.env.PRINTER_ENABLED || 'false'],
+    ['printer_ip', process.env.PRINTER_IP || '192.168.1.100'],
+    ['printer_port', process.env.PRINTER_PORT || '9100'],
+    [
+      'ticket_footer',
+      process.env.TICKET_FOOTER || '¡Tu antojo merece estar aquí! Gracias por su preferencia.',
+    ],
+    ['daily_fixed_expenses', process.env.DAILY_FIXED_EXPENSES || '0'],
   ];
 
   const insert = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
@@ -191,8 +194,10 @@ function seedUsers(db: DatabaseSync) {
   }
 
   const insert = db.prepare('INSERT INTO users (name, role, pin) VALUES (?, ?, ?)');
-  insert.run('Administrador', 'admin', hashPin('1234'));
-  insert.run('Cajero 1', 'cashier', hashPin('0000'));
+  const adminPin = process.env.INITIAL_ADMIN_PIN || '1234';
+  const cashierPin = process.env.INITIAL_CASHIER_PIN || '0000';
+  insert.run('Administrador', 'admin', hashPin(adminPin));
+  insert.run('Cajero 1', 'cashier', hashPin(cashierPin));
 }
 
 export function getSettingsMap(db: DatabaseSync): Record<string, string> {

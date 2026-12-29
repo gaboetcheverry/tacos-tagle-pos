@@ -169,14 +169,14 @@ export function TicketModal({
                 <div className="text-center border-b border-dashed border-zinc-400 pb-2.5 mb-2.5">
                   <img
                     src="/images/logo.jpg"
-                    alt="Tacos Tagle"
+                    alt={settings.business_name || 'Logo POS'}
                     className="w-16 h-16 mx-auto rounded-full object-cover mb-1.5"
                   />
                   <p className="font-black text-sm uppercase tracking-wide">
-                    {settings.business_name || 'Tacos Tagle Al Carbón'}
+                    {settings.business_name || 'Sistema POS'}
                   </p>
-                  <p className="text-[11px]">{settings.address || 'Corregidora, Querétaro'}</p>
-                  <p className="text-[11px]">Pedidos: {settings.phone || '5623831166'}</p>
+                  {settings.address && <p className="text-[11px]">{settings.address}</p>}
+                  {settings.phone && <p className="text-[11px]">Pedidos: {settings.phone}</p>}
                   {mode === 'cuenta' && (
                     <p className="font-black text-xs mt-1 border border-black py-0.5">
                       RECIBO DE CUENTA (POR COBRAR)

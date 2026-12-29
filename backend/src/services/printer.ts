@@ -93,9 +93,9 @@ export async function printTicket(data: TicketData, config: PrintConfig): Promis
   const b = createEscPosBuilder();
   b.init();
   b.alignCenter();
-  b.pushBold(`${(data.businessName || 'TACOS TAGLE AL CARBON').toUpperCase()}\n`);
-  b.pushLine(data.address || 'Corregidora, Queretaro');
-  b.pushLine(`Pedidos: ${data.phone || '5623831166'}`);
+  b.pushBold(`${(data.businessName || 'MI RESTAURANTE POS').toUpperCase()}\n`);
+  if (data.address) b.pushLine(data.address);
+  if (data.phone) b.pushLine(`Pedidos: ${data.phone}`);
 
   b.alignLeft();
   b.pushLine('--------------------------------');
@@ -161,9 +161,9 @@ export async function printPreBill(data: TicketData, config: PrintConfig): Promi
   const b = createEscPosBuilder();
   b.init();
   b.alignCenter();
-  b.pushBold(`${(data.businessName || 'TACOS TAGLE AL CARBON').toUpperCase()}\n`);
+  b.pushBold(`${(data.businessName || 'MI RESTAURANTE POS').toUpperCase()}\n`);
   b.pushBold('*** RECIBO DE CUENTA ***\n');
-  b.pushLine(data.address || 'Corregidora, Queretaro');
+  if (data.address) b.pushLine(data.address);
   b.alignLeft();
   b.pushLine('--------------------------------');
   b.pushLine(`Orden: ${data.orderType}`);
